@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { 
-  Sparkles, MessageSquare, Key, Send, X, Loader2, 
+  Sparkles, MessageSquare, Key, Send, X, Loader2, Bot,
   ShoppingBag, Flame, RefreshCw, RotateCcw, MapPin
 } from 'lucide-react';
 import { aiChatRagApi, configGeminiKeyApi, getAiStatusApi, syncAiEmbeddingsApi, getProducts } from '@/services/api';
@@ -97,16 +97,26 @@ function FormattedAnswer({ text }: { text: string }) {
 }
 
 export default function AiAssistantModal({ isOpen, onClose }: AiAssistantModalProps) {
-  const { addToCart } = useApp();
+  const { addToCart, currentUser } = useApp();
+  const isAdmin = Boolean(currentUser?.roles?.some(r => r === 'ROLE_ADMIN' || r === 'ADMIN'));
   const [activeTab, setActiveTab] = useState<'chat' | 'config'>('chat');
+
+  // Đảm bảo nếu không phải Admin thì không thể vào tab config
+  useEffect(() => {
+    if (!isAdmin && activeTab === 'config') {
+      setActiveTab('chat');
+    }
+  }, [isAdmin, activeTab]);
   
   // Chat state
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const latestAssistantRef = useRef<HTMLDivElement | null>(null);
   
-  // Config state
+  // Config state (chỉ dùng cho Admin)
   const [apiKeyInput, setApiKeyInput] = useState('');
   const [hasGeminiKey, setHasGeminiKey] = useState(false);
   const [configMsg, setConfigMsg] = useState('');
@@ -214,28 +224,45 @@ export default function AiAssistantModal({ isOpen, onClose }: AiAssistantModalPr
   }, [query]);
 
   useEffect(() => {
-    const savedLocalKey = typeof window !== 'undefined' ? localStorage.getItem('hona_gemini_api_key') : null;
-    if (savedLocalKey) {
-      setApiKeyInput(savedLocalKey);
-    }
-
     if (isOpen) {
       getAiStatusApi()
-        .then(async res => {
+        .then(res => {
           setHasGeminiKey(res.hasGeminiKey);
-          if (!res.hasGeminiKey && savedLocalKey) {
-            const ok = await configGeminiKeyApi(savedLocalKey);
-            setHasGeminiKey(ok);
-          }
         })
         .catch(() => {});
     }
   }, [isOpen]);
 
-  // Tự động cuộn xuống tin nhắn mới nhất
+  // Tự động cuộn thông minh:
+  // - Khi người dùng vừa gửi câu hỏi hoặc đang tải: cuộn xuống để thấy câu hỏi và spinner
+  // - Khi AI vừa phản hồi: cuộn mượt chính xác đến ĐẦU câu trả lời của AI để đọc từ dòng đầu tiên
   useEffect(() => {
-    if (activeTab === 'chat') {
-      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    if (activeTab !== 'chat') return;
+
+    const lastMsg = messages[messages.length - 1];
+    if (lastMsg?.sender === 'assistant') {
+      const timer = setTimeout(() => {
+        if (latestAssistantRef.current && scrollContainerRef.current) {
+          const container = scrollContainerRef.current;
+          const target = latestAssistantRef.current;
+          const targetTop = target.offsetTop - container.offsetTop - 12;
+          container.scrollTo({
+            top: Math.max(0, targetTop),
+            behavior: 'smooth',
+          });
+        }
+      }, 100);
+      return () => clearTimeout(timer);
+    } else if (lastMsg?.sender === 'user' || loading) {
+      const timer = setTimeout(() => {
+        if (scrollContainerRef.current) {
+          scrollContainerRef.current.scrollTo({
+            top: scrollContainerRef.current.scrollHeight,
+            behavior: 'smooth',
+          });
+        }
+      }, 50);
+      return () => clearTimeout(timer);
     }
   }, [messages, loading, activeTab]);
 
@@ -286,19 +313,13 @@ export default function AiAssistantModal({ isOpen, onClose }: AiAssistantModalPr
     try {
       const ok = await configGeminiKeyApi(cleanKey);
       if (ok) {
-        if (typeof window !== 'undefined') {
-          localStorage.setItem('hona_gemini_api_key', cleanKey);
-        }
         setHasGeminiKey(true);
-        setConfigMsg('✅ Đã kích hoạt Google Gemini API Key và lưu vĩnh viễn!');
+        setConfigMsg('✅ Đã kích hoạt Google Gemini API Key trên máy chủ và lưu bền vững!');
       } else {
         setConfigMsg('❌ API Key không hợp lệ');
       }
       setTimeout(() => setConfigMsg(''), 5000);
     } catch (err: any) {
-      if (typeof window !== 'undefined') {
-        localStorage.removeItem('hona_gemini_api_key');
-      }
       setConfigMsg(`❌ ${err.message || 'Lỗi lưu API Key'}`);
       setTimeout(() => setConfigMsg(''), 6000);
     }
@@ -381,26 +402,29 @@ export default function AiAssistantModal({ isOpen, onClose }: AiAssistantModalPr
             )}
           </button>
 
-          <button
-            onClick={() => setActiveTab('config')}
-            className={`py-3.5 px-4 flex items-center gap-2 border-b-2 transition-all ml-auto cursor-pointer ${
-              activeTab === 'config'
-                ? 'border-[#10542C] text-[#10542C] font-extrabold'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            <Key className="w-4 h-4" />
-            Cấu hình Gemini Key
-            {hasGeminiKey ? (
-              <span className="w-2 h-2 rounded-full bg-emerald-500 shadow-xs" title="Đã kích hoạt AI"></span>
-            ) : (
-              <span className="w-2 h-2 rounded-full bg-amber-400" title="Chưa kích hoạt AI"></span>
-            )}
-          </button>
+          {/* Tab Cấu hình Gemini Key - CHỈ DÀNH CHO ADMIN */}
+          {isAdmin && (
+            <button
+              onClick={() => setActiveTab('config')}
+              className={`py-3.5 px-4 flex items-center gap-2 border-b-2 transition-all ml-auto cursor-pointer ${
+                activeTab === 'config'
+                  ? 'border-[#10542C] text-[#10542C] font-extrabold'
+                  : 'border-transparent text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <Key className="w-4 h-4" />
+              Cấu hình Gemini Key
+              {hasGeminiKey ? (
+                <span className="w-2 h-2 rounded-full bg-emerald-500 shadow-xs" title="Đã kích hoạt AI"></span>
+              ) : (
+                <span className="w-2 h-2 rounded-full bg-amber-400" title="Chưa kích hoạt AI"></span>
+              )}
+            </button>
+          )}
         </div>
 
         {/* Modal Body */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-6">
+        <div ref={scrollContainerRef} className="flex-1 overflow-y-auto p-6 space-y-6">
           
           {/* TAB 1: CHAT */}
           {activeTab === 'chat' && (
@@ -471,8 +495,14 @@ export default function AiAssistantModal({ isOpen, onClose }: AiAssistantModalPr
               )}
 
               {/* LỊCH SỬ TIN NHẮN (Multi-turn Conversation History) */}
-              {messages.map((msg) => (
-                <div key={msg.id} className="space-y-3 animate-in fade-in duration-200">
+              {messages.map((msg, idx) => {
+                const isLatestAssistant = msg.sender === 'assistant' && idx === messages.length - 1;
+                return (
+                <div
+                  key={msg.id}
+                  ref={isLatestAssistant ? latestAssistantRef : null}
+                  className="space-y-3 animate-in fade-in duration-200"
+                >
                   {/* Tin nhắn từ User */}
                   {msg.sender === 'user' && (
                     <div className="flex justify-end items-end gap-2">
@@ -546,7 +576,7 @@ export default function AiAssistantModal({ isOpen, onClose }: AiAssistantModalPr
                                 <button
                                   onClick={() => {
                                     addToCart(p, 1);
-                                    alert(`Đã thêm lô ${p.name} vào danh sách đặt cọc sỉ!`);
+                                    if (currentUser) alert(`Đã thêm lô ${p.name} vào danh sách đặt cọc sỉ!`);
                                   }}
                                   className="mt-2.5 w-full py-1.5 px-3 rounded-xl bg-[#10542C] hover:bg-[#0C3E20] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                                 >
@@ -583,7 +613,7 @@ export default function AiAssistantModal({ isOpen, onClose }: AiAssistantModalPr
                                 <button
                                   onClick={() => {
                                     addToCart(d, 1);
-                                    alert(`Đã thêm lô ${d.name} vào danh sách đặt cọc sỉ!`);
+                                    if (currentUser) alert(`Đã thêm lô ${d.name} vào danh sách đặt cọc sỉ!`);
                                   }}
                                   className="p-1.5 rounded-lg bg-orange-500 hover:bg-orange-600 text-white shrink-0 transition-colors shadow-xs cursor-pointer"
                                   title="Thêm vào lô đặt cọc"
@@ -598,15 +628,25 @@ export default function AiAssistantModal({ isOpen, onClose }: AiAssistantModalPr
                     </div>
                   )}
                 </div>
-              ))}
+                );
+              })}
 
-              {/* Loading Indicator */}
+              {/* Loading Indicator - Dạng Chat Bubble AI tự nhiên, tinh tế */}
               {loading && (
-                <div className="flex items-center gap-3 p-4 rounded-2xl bg-[#F4F7F4] border border-[#D7EED6] text-slate-600 animate-in fade-in">
-                  <Loader2 className="w-5 h-5 text-[#10542C] animate-spin" />
-                  <span className="text-xs sm:text-sm font-bold text-[#10542C] animate-pulse">
-                    Cố Vấn HoNa Fresh đang kiểm tra nguồn hàng & tính toán sản lượng lô...
-                  </span>
+                <div className="flex items-start gap-3 animate-in fade-in duration-200">
+                  <div className="w-8 h-8 rounded-full bg-[#10542C] text-white flex items-center justify-center shrink-0 shadow-xs">
+                    <Bot className="w-4 h-4" />
+                  </div>
+                  <div className="bg-white border border-[#EAECE8] rounded-2xl rounded-tl-xs px-4 py-3 shadow-xs flex items-center gap-3">
+                    <div className="flex gap-1.5 items-center">
+                      <span className="w-2 h-2 rounded-full bg-[#10542C] animate-bounce [animation-delay:-0.3s]" />
+                      <span className="w-2 h-2 rounded-full bg-[#10542C] animate-bounce [animation-delay:-0.15s]" />
+                      <span className="w-2 h-2 rounded-full bg-[#10542C] animate-bounce" />
+                    </div>
+                    <span className="text-xs text-[#2C3E2E] font-medium">
+                      Trợ lý HoNa Fresh đang phân tích dữ liệu...
+                    </span>
+                  </div>
                 </div>
               )}
 
@@ -615,8 +655,8 @@ export default function AiAssistantModal({ isOpen, onClose }: AiAssistantModalPr
             </div>
           )}
 
-          {/* TAB 2: CONFIG GEMINI API KEY */}
-          {activeTab === 'config' && (
+          {/* TAB 2: CONFIG GEMINI API KEY - CHỈ ADMIN MỚI ĐƯỢC XEM & CẤU HÌNH */}
+          {isAdmin && activeTab === 'config' && (
             <div className="space-y-6 max-w-xl mx-auto py-4">
               <div className="p-6 rounded-3xl bg-[#F9F9F5] border border-[#EAECE8] space-y-4">
                 <div className="flex items-center gap-3">
@@ -762,7 +802,7 @@ export default function AiAssistantModal({ isOpen, onClose }: AiAssistantModalPr
                         <button
                           onClick={() => {
                             addToCart(prod, 1);
-                            alert(`Đã thêm lô ${prod.name} vào đơn đặt sỉ!`);
+                            if (currentUser) alert(`Đã thêm lô ${prod.name} vào đơn đặt sỉ!`);
                           }}
                           className="py-1 px-2.5 rounded-lg bg-[#10542C] hover:bg-[#0C3E20] text-white text-[10px] font-bold transition-colors cursor-pointer flex items-center gap-1 shadow-2xs"
                         >

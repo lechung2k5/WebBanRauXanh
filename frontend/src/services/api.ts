@@ -465,7 +465,7 @@ export const getProducts = async (
 
   try {
     const lotRes = await getPublicHarvestLotsApi({
-      keyword: keyword || undefined,
+      keyword: undefined,
       status: 'OPEN', // Chỉ có sản phẩm đang mở bán mới được hiển thị trên sàn
       category: resolvedCategory,
       page: shouldFilterKeywordClientSide ? 0 : page,
@@ -479,12 +479,31 @@ export const getProducts = async (
       .map(mapHarvestLotToProduct);
 
     if (shouldFilterKeywordClientSide) {
-      const normalizedKeyword = removeVietnameseTones(keyword).toLowerCase();
-      products = products.filter((p) =>
-        [p.name, p.lotCode, p.farmName, p.farmerName, p.pucCode]
-          .filter(Boolean)
-          .some((value) => removeVietnameseTones(String(value)).toLowerCase().includes(normalizedKeyword))
-      );
+      const normalizedKeyword = removeVietnameseTones(keyword).toLowerCase().trim();
+      const tokens = normalizedKeyword.split(/\s+/).filter(Boolean);
+      const scored = products
+        .map((p) => {
+          const fields = [p.name, p.lotCode, p.farmName, p.farmerName, p.pucCode, p.origin]
+            .filter(Boolean)
+            .map((v) => removeVietnameseTones(String(v)).toLowerCase());
+          const joined = fields.join(' ');
+          const nameNorm = fields[0] || '';
+          let score = 0;
+          if (nameNorm === normalizedKeyword) score = 100;
+          else if (nameNorm.includes(normalizedKeyword)) score = 80;
+          else if (joined.includes(normalizedKeyword)) score = 60;
+          else if (tokens.length > 0) {
+            const matchedTokens = tokens.filter((t) => joined.includes(t)).length;
+            if (matchedTokens === tokens.length) score = 50;
+            else if (matchedTokens > 0 && tokens.some((t) => t.length >= 2 && nameNorm.includes(t))) {
+              score = 20 + matchedTokens * 5;
+            }
+          }
+          return { product: p, score };
+        })
+        .filter((item) => item.score > 0)
+        .sort((a, b) => b.score - a.score);
+      products = scored.map((item) => item.product);
     }
 
     if (params?.minPrice !== undefined) {
@@ -559,9 +578,11 @@ export const getProducts = async (
 export const getProductBySlug = async (slugOrId: string | number): Promise<Product | null> => {
   try {
     const isNum = !isNaN(Number(slugOrId));
+    const rawStr = String(slugOrId);
+    const lotCodeCandidate = rawStr.toLowerCase().startsWith('lot-') ? rawStr.toUpperCase() : rawStr;
     const endpoint = isNum
       ? `${API_BASE_URL}/harvest-lots/${slugOrId}`
-      : `${API_BASE_URL}/harvest-lots/code/${slugOrId}`;
+      : `${API_BASE_URL}/harvest-lots/code/${encodeURIComponent(lotCodeCandidate)}`;
     const res = await fetch(endpoint, { cache: 'no-store' });
     if (res.ok) {
       const data: ApiResponse<HarvestLot> = await res.json();
@@ -570,6 +591,24 @@ export const getProductBySlug = async (slugOrId: string | number): Promise<Produ
       }
       if (data.result && data.result.status !== 'OPEN') {
         return null;
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  // Sản phẩm từ gợi ý tìm kiếm AI / Hybrid Search nằm ở bảng products (slug dạng "chanh-dao-kg"),
+  // không phải mã lô nông sản -> tra cứu thêm theo slug sản phẩm.
+  try {
+    const slug = encodeURIComponent(String(slugOrId));
+    const res = await fetch(`${API_BASE_URL}/products/slug/${slug}`, { cache: 'no-store' });
+    if (res.ok) {
+      const data: ApiResponse<Product> = await res.json();
+      if (data.result && data.result.isActive !== false) {
+        return {
+          ...data.result,
+          imageUrl: resolveProductImageUrl(data.result.name, data.result.categorySlug, data.result.imageUrl),
+        };
       }
     }
   } catch {
@@ -1977,7 +2016,7 @@ export const deleteHarvestLotApi = async (id: number): Promise<void> => {
 export const farmerAiChatApi = async (message: string): Promise<string> => {
   const res = await fetch(`${API_BASE_URL}/farmer/ai-chat`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'X-HoNa-Request': '1' },
     body: JSON.stringify({ message }),
   });
   const data: ApiResponse<{ answer: string }> = await res.json();

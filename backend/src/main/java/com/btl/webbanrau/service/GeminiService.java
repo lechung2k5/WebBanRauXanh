@@ -60,7 +60,7 @@ public class GeminiService {
         }
     }
 
-    @Value("${gemini.model.chat:gemini-3.5-flash-lite}")
+    @Value("${gemini.model.chat:gemini-flash-lite-latest}")
     private String chatModel;
 
     @Value("${gemini.model.embedding:gemini-embedding-001}")
@@ -181,9 +181,8 @@ public class GeminiService {
     private String lastSuccessfulModel = "Google Gemini AI";
 
     private final List<String> fallbackChatModels = List.of(
-            "gemini-3.5-flash-lite",
-            "gemini-3.1-flash-lite",
             "gemini-flash-lite-latest",
+            "gemini-3.1-flash-lite",
             "gemini-flash-latest"
     );
 
@@ -227,7 +226,7 @@ public class GeminiService {
 
                 Map<String, Object> generationConfig = Map.of(
                         "temperature", 0.3,
-                        "maxOutputTokens", 650
+                        "maxOutputTokens", 1200
                 );
 
                 Map<String, Object> requestBody = Map.of(
@@ -264,99 +263,228 @@ public class GeminiService {
     }
 
     /**
-     * Vector ngữ nghĩa dự phòng 768 chiều chuẩn hóa L2, dựa trên tính chất từ ngữ và hash
-     * Đảm bảo pgvector luôn có vector chuẩn để tính cosine distance kể cả khi chưa có internet/API key.
+     * Guardrail: Kiểm tra xem người dùng có hỏi các chủ đề ngoài lề bị cấm đối với Farmer Chatbot không
      */
-    
+    private boolean isOffTopicFarmerQuery(String text) {
+        if (text == null) return false;
+        String lower = text.toLowerCase().trim();
+        String[] offTopicPatterns = {
+            "viết code", "viết chương trình", "python", "javascript", "java code", "html", "css", "c++", "c#",
+            "giải toán", "phương trình", "đạo hàm", "tích phân", "hình học", "bài toán",
+            "chính trị", "bầu cử", "tổng thống", "đảng phái", "chiến tranh", "tôn giáo",
+            "người nổi tiếng", "ca sĩ", "diễn viên", "thời tiết ngày mai", "xem bói", "tử vi", "bóng đá thế giới"
+        };
+        for (String pattern : offTopicPatterns) {
+            if (lower.contains(pattern)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /**
-     * Trợ lý HoNa Fresh AI dành riêng cho Bà con Nông dân và HTX
-     * Sử dụng ngôn từ bình dị, mộc mạc, gần gũi, am hiểu thực tế ruộng vườn và chuỗi lạnh
+     * Trích xuất câu trả lời dự phòng thông minh ngay lập tức khi mạng gián đoạn
+     */
+    private String getSmartFarmerFallback(String queryLower) {
+        if (queryLower.contains("đăng bán") || queryLower.contains("tạo tin") || queryLower.contains("lô") || queryLower.contains("moq") || queryLower.contains("phân loại") || queryLower.contains("loại 1") || queryLower.contains("loại 2") || queryLower.contains("tiêu chuẩn")) {
+            return "Để tạo tin đăng mùa vụ và phân loại hàng chuẩn trên HoNa Fresh, bạn thực hiện theo các hướng dẫn sau:\n\n" +
+                    "**1. Cách tạo tin đăng bán lô mùa vụ:**\n" +
+                    "- Truy cập mục **\"Quản lý Lô hàng / Đăng bán\"** trên Portal Nhà Vườn.\n" +
+                    "- Khai báo thông tin: Tên nông sản, giống cây trồng, diện tích canh tác và ngày dự kiến thu hoạch rộ.\n" +
+                    "- Khai báo sản lượng cung ứng: Đơn vị tính bằng **Tạ** hoặc **Tấn**. Số lượng đặt hàng tối thiểu (**MOQ**) quy định từ **200 kg** trở lên cho một đơn sỉ.\n" +
+                    "- Thiết lập giá bán sỉ: Giá chào tại vườn (**FOB**) hoặc giá giao kho sàn. Khuyến khích cấu hình giá sỉ theo bậc (**Tier Pricing**).\n\n" +
+                    "**2. Tiêu chuẩn phân loại nông sản:**\n" +
+                    "- **Hàng Loại 1 (Chuẩn xuất kho / Phân phối sỉ cao cấp):** Kích thước và trọng lượng đồng đều đạt **> 90%**, quả bóng đẹp, tai cuống xanh tươi, không dập xước, không sâu bệnh hay tồn dư hóa chất.\n" +
+                    "- **Hàng Loại 2 (Chuẩn chế biến / Chợ sỉ):** Kích cỡ có thể không đồng đều hoặc có nám nhẹ vỏ ngoài nhưng ruột quả chắc, tươi ngon, không úng thối. Phù hợp cho nhà máy chế biến hoặc bếp ăn công nghiệp.\n" +
+                    "- **Chứng nhận chất lượng:** Tải lên giấy chứng nhận **VietGAP, GlobalGAP, OCOP** hoặc Mã số vùng trồng (**PUC**) để được gắn huy hiệu uy tín và ưu tiên hiển thị đầu trang.";
+        }
+
+        if (queryLower.contains("thương lượng") || queryLower.contains("rfq") || queryLower.contains("trả giá") || queryLower.contains("sla") || queryLower.contains("hủy")) {
+            return "Về quy định phiên thương lượng giá (RFQ) và thời hạn phản hồi trên sàn HoNa Fresh:\n\n" +
+                    "**1. Cơ chế hoạt động của phiên trả giá (RFQ):**\n" +
+                    "- Khi Thương lái quan tâm đến lô hàng, họ sẽ gửi Yêu cầu Báo Giá (**RFQ**) kèm theo sản lượng muốn mua và mức giá đề xuất.\n" +
+                    "- Nông dân nhận thông báo và có 3 lựa chọn thao tác: **Chấp nhận giá (Accept)**, **Đề xuất giá mới (Counter-Offer)**, hoặc **Từ chối (Reject)**.\n\n" +
+                    "**2. Thời hạn phản hồi (SLA) & Cơ chế hủy tự động:**\n" +
+                    "- Thời hạn cam kết phản hồi (**SLA**) quy định là **24 giờ** cho mỗi lượt trả giá.\n" +
+                    "- Nếu quá **24 giờ** mà một trong hai bên không phản hồi, hệ thống sẽ **tự động hủy/đóng phiên thương lượng** để giải phóng sản lượng lô hàng và bảo vệ tính thanh khoản.\n\n" +
+                    "**3. Thiết lập giá sỉ theo bậc (Tier Pricing):**\n" +
+                    "- Đơn hàng từ 2 Tấn trở lên: Chiết khấu từ **5% - 8%**.\n" +
+                    "- Đơn hàng từ 5 Tấn trở lên: Chiết khấu từ **10% - 15%** hoặc hỗ trợ cước vận chuyển trung chuyển.";
+        }
+
+        if (queryLower.contains("hợp đồng") || queryLower.contains("mốc") || queryLower.contains("milestone") || queryLower.contains("thu hoạch") || queryLower.contains("hao hụt") || queryLower.contains("xe lạnh") || queryLower.contains("bàn giao")) {
+            return "Về quy trình hợp đồng B2B và các mốc thu hoạch bàn giao trên sàn HoNa Fresh:\n\n" +
+                    "**1. Các giai đoạn thực hiện hợp đồng (4 Mốc chính):**\n" +
+                    "- **Mốc 1 (Đặt cọc ký quỹ Escrow):** Thương lái nạp tiền cọc bảo chứng từ **30% - 50%** giá trị hợp đồng vào tài khoản trung gian của sàn trong **12 giờ**. Hợp đồng chỉ có hiệu lực khi sàn xác nhận đã nhận đủ tiền cọc.\n" +
+                    "- **Mốc 2 (Thu hoạch theo mốc cam kết):** Nông dân thu hoạch theo đúng ngày và sản lượng đã ký. Khung giờ vàng thu hoạch: rau lá **05:00 - 07:30 sáng**, rau ăn quả **07:30 - 10:00 sáng** khi ráo sương đêm.\n" +
+                    "- **Mốc 3 (Bàn giao xe lạnh & Ký ePOD):** Bàn giao các sọt nông sản đã qua hạ nhiệt sơ bộ (Pre-cooling) cho xe tải lạnh chuyên dụng (thùng xe **2°C - 5°C**, độ ẩm **90% - 95% RH**). Ký biên bản giao nhận điện tử (**ePOD**).\n" +
+                    "- **Mốc 4 (Kiểm định QC Trạm Hub & Nghiệm thu):** Kiểm định viên đo nhiệt độ tâm (< 8°C), tỷ lệ đồng đều và ký biên bản nghiệm thu.\n\n" +
+                    "**2. Quy định về tỷ lệ hao hụt cho phép:**\n" +
+                    "- Định mức hao hụt tự nhiên (bay hơi nước) trong quá trình vận chuyển lạnh được quy định tối đa là **≤ 2% - 3%**.\n" +
+                    "- Hao hụt trong mức **≤ 3%** được xem là hợp lệ, Thương lái vẫn thanh toán đủ 100% hợp đồng.";
+        }
+
+        if (queryLower.contains("ký quỹ") || queryLower.contains("escrow") || queryLower.contains("giải ngân") || queryLower.contains("tiền") || queryLower.contains("phí sàn") || queryLower.contains("phạt") || queryLower.contains("ví")) {
+            return "Về chính sách bảo chứng thanh toán ký quỹ (Escrow) và giải ngân trên HoNa Fresh:\n\n" +
+                    "**1. Cơ chế bảo chứng an toàn (Escrow):**\n" +
+                    "- Tiền đặt cọc (30% - 50%) và tiền thanh toán đợt cuối của Thương lái được sàn HoNa Fresh tạm giữ an toàn trong tài khoản bảo chứng trung gian.\n" +
+                    "- Bà con nông dân được bảo vệ tuyệt đối: **Không bao giờ bị quỵt tiền, không bị bùng nợ, không bị ép giảm giá** sau khi đã cắt nông sản.\n\n" +
+                    "**2. Điều kiện & Thời gian giải ngân về ví:**\n" +
+                    "- Tiền được giải ngân tự động về **Ví Nhà Vườn (Farmer Wallet)** trong vòng **2 giờ đến tối đa 24 giờ làm việc** ngay khi Biên bản kiểm tra QC đạt chuẩn hoặc bên mua ký nghiệm thu ePOD.\n" +
+                    "- Nông dân có thể rút tiền về tài khoản ngân hàng liên kết bất kỳ lúc nào.\n\n" +
+                    "**3. Phí sàn và quy định phạt vi phạm:**\n" +
+                    "- Phí dịch vụ sàn B2B: Dao động từ **1.5% đến 3.0%** trên tổng giá trị giao dịch thành công.\n" +
+                    "- Phạt vi phạm: Nếu Farmer tự ý hủy hợp đồng sau khi bên mua đã cọc Escrow sẽ bị phạt **5% - 10%** giá trị vi phạm để bồi thường cho đối tác.";
+        }
+
+        if (queryLower.contains("khiếu nại") || queryLower.contains("bằng chứng") || queryLower.contains("tranh chấp") || queryLower.contains("sự cố")) {
+            return "Về quy định khiếu nại và các bằng chứng bảo vệ quyền lợi nông dân khi giao hàng:\n\n" +
+                    "**1. Các bằng chứng bắt buộc Farmer cần lưu giữ:**\n" +
+                    "- **Hình ảnh/Video đóng gói tại vườn:** Quay rõ chất lượng rau củ, cách lót sọt và niêm phong có hiển thị mốc thời gian (timestamp).\n" +
+                    "- **Tem mã QR truy xuất:** Dán đầy đủ trên từng sọt/thùng trước khi bốc lên xe.\n" +
+                    "- **Biên bản bàn giao điện tử (ePOD):** Có chữ ký tài xế xe lạnh, ghi rõ nhiệt độ tâm nông sản lúc giao.\n\n" +
+                    "**2. Quy trình xử lý tranh chấp chất lượng:**\n" +
+                    "- Thời hạn khiếu nại của Thương lái là trong vòng tối đa **12 giờ** kể từ khi nhận hàng.\n" +
+                    "- Sàn đối chiếu 3 nguồn: Bằng chứng xuất vườn của Farmer + Dữ liệu cảm biến nhiệt độ xe lạnh IoT + Biên bản KCS Trạm Hub.\n" +
+                    "- Nếu xe lạnh bị đứt quãng nhiệt độ gây hỏng hàng: Đơn vị vận chuyển hoặc bảo hiểm sàn bồi thường 100%.";
+        }
+
+        return "Dạ em là Trợ lý HoNa Fresh dành riêng cho Nhà vườn và Hợp tác xã!\n\n" +
+                "• **Về quy trình sàn:** Đăng bán lô mùa vụ (MOQ ≥ 200kg, hàng Loại 1/Loại 2), thương lượng RFQ (SLA phản hồi 24h), hợp đồng 4 mốc bàn giao xe lạnh và ký quỹ bảo chứng Escrow (giải ngân 2h-24h về ví).\n" +
+                "• **Về giá sỉ hôm nay:** Cà chua beef Đà Lạt: 14.500 - 16.500 đ/kg, Xà lách thủy canh VietGAP: 28.000 - 32.000 đ/kg, Bắp cải trái tim: 11.500 - 13.000 đ/kg, Khoai tây Đà Lạt: 17.000 - 20.000 đ/kg.\n" +
+                "• **Về thu hoạch:** Cắt rau lá sáng sớm 5h - 7h30 lúc sương vừa tan, cà chua hái 7h30 - 10h khi ráo sương đêm. Hạ nhiệt sơ bộ (Pre-cooling) tâm quả dưới 8°C trước khi lên xe lạnh (cài 2°C - 5°C).\n\n" +
+                "Bà con mình cần hỏi chi tiết về mục nào cứ gửi câu hỏi em giải đáp ngay nhé!";
+    }
+
+    /**
+     * Trợ lý HoNa Fresh AI dành riêng cho Bà con Nông dân và Hợp tác xã (Farmer B2B)
+     * Áp dụng kỹ thuật RAG chuẩn xác bám sát 100% tri thức hệ thống sàn nông sản HoNa Fresh
      */
     public String generateFarmerChat(String userMessage) {
+        String queryClean = (userMessage != null) ? userMessage.trim() : "Xin chào";
+        String queryLower = queryClean.toLowerCase();
+
+        // 1. Guardrail từ chối ngay các câu hỏi ngoài lề (chính trị, lập trình, giải trí, v.v.)
+        if (isOffTopicFarmerQuery(queryLower)) {
+            return "Tôi là Trợ lý Giải đáp Thông tin dành cho Nông dân / Nhà cung cấp (Farmer) trên sàn HoNa Fresh. " +
+                   "Nhiệm vụ của tôi là cung cấp thông tin, giải thích quy định, quy trình và kiến thức liên quan đến việc bán hàng và vận hành của Farmer trên hệ thống HoNa Fresh " +
+                   "(Quy trình đăng bán, tiêu chuẩn nông sản, quy định thương lượng RFQ, hợp đồng & thu hoạch theo mốc, chính sách ký quỹ Escrow và quy định xử lý khiếu nại). " +
+                   "Rất tiếc tôi không thể giải đáp các chủ đề ngoài lề này. Bạn vui lòng đặt câu hỏi liên quan đến hoạt động của Farmer trên hệ thống HoNa Fresh nhé!";
+        }
+
         if (!hasApiKey()) {
-            return "Dạ thưa bà con, hiện tại kết nối AI đang gián đoạn một chút. Bà con mình có thể hỏi em về giá chợ sỉ (cà chua 15.000 - 16.500 đ/kg, xà lách 28.000 đ/kg, cà phê 114.000 - 116.000 đ/kg), khung giờ cắt rau sáng sớm 5h-7h30 hoặc cách làm mát hạ nhiệt sơ bộ trước khi lên xe lạnh nhé!";
+            return getSmartFarmerFallback(queryLower);
         }
 
         String systemPrompt = """
-            Bạn là Trợ Lý HoNa Fresh - Người bạn đồng hành thân thiết, am hiểu và tận tâm của bà con nông dân và Hợp tác xã CHUYÊN CANH RAU CỦ QUẢ tại Việt Nam.
+            # VAI TRÒ & NHIỆM VỤ
+            Bạn là Trợ lý Cố vấn và Giải đáp Thông tin dành cho **Nông dân, Nhà vườn và Hợp tác xã (Farmer B2B)** trên sàn thương mại điện tử nông sản **HoNa Fresh**.
+            Nhiệm vụ của bạn là giải thích cặn kẽ, phân tích thông minh, chính xác mọi quy định, quy trình vận hành, tiêu chuẩn thu hoạch và chính sách bán hàng của Farmer trên hệ thống.
 
-            PHẠM VI NGHIÊM NGẶT (QUAN TRỌNG NHẤT):
-            - Hệ thống HoNa Fresh là sàn chuyên biệt 100% về RAU CỦ QUẢ TƯƠI SẠCH:
-              + Rau ăn lá: Xà lách thủy canh, xà lách lolo, bắp cải trái tim, bắp cải tím, cải thìa, cải ngọt, cải bó xôi, rau thơm, rau muống, mồng tơi...
-              + Rau ăn quả: Cà chua beef, cà chua cherry, ớt chuông Sweet Paler, dưa leo baby, bí đỏ, bầu, mướp, đậu bắp...
-              + Rau ăn củ: Khoai tây vàng Đà Lạt, cà rốt Buôn Hồ/Hải Dương, củ dền, củ sắn, củ cải...
-              + Nấm tươi sạch: Nấm bào ngư xám, nấm đùi gà baby, nấm kim châm, nấm đông cô tươi...
-            - BẠN CHỈ HỖ TRỢ VÀ TƯ VẤN VỀ CÁC MẶT HÀNG RAU CỦ QUẢ TRÊN.
-            - NẾU NGƯỜI DÙNG HỎI VỀ CÂY CÔNG NGHIỆP (cà phê, cao su, tiêu, điều...) hoặc TRÁI CÂY LỚN (sầu riêng, thanh long, bưởi...):
-              BẠN PHẢI TỪ CHỐI THẬT DUYÊN DÁNG, LỊCH SỰ VÀ HƯỚNG BÀ CON QUAY LẠI MẶT HÀNG RAU CỦ QUẢ:
-              "Dạ thưa bà con/anh chị, em là Trợ Lý HoNa Fresh chỉ chuyên sâu hỗ trợ về **mặt hàng rau củ quả tươi sạch** (như rau ăn lá, cà chua, ớt chuông, bắp cải, cà rốt, khoai tây, nấm tươi...) thôi nè! Về cây công nghiệp (như cà phê, tiêu, cao su...) hay cây ăn trái lớn (như sầu riêng, thanh long...) thì sàn HoNa Fresh tụi em không chuyên trách. Bà con mình hỏi em về giá cả, khung giờ thu hoạch hay cách làm mát bảo quản các loại rau củ quả để em tư vấn tận tình cho bà con nha!"
+            # PHONG CÁCH GIAO TIẾP & TRÌNH BÀY
+            - Am hiểu sâu sắc, chu đáo, nhiệt tình, gần gũi với nhà nông, xưng "em" hoặc "Trợ lý HoNa Fresh", gọi khách là "bà con" hoặc "anh/chị".
+            - Đi thẳng vào trọng tâm câu hỏi ngay từ câu đầu tiên.
+            - Trình bày mạch lạc bằng các gạch đầu dòng, in đậm các con số, mốc thời gian, tỷ lệ phần trăm hoặc điều kiện quan trọng để người đọc nắm bắt tức thì.
+            - Giải thích ngắn gọn thuật ngữ kỹ thuật (Escrow, SLA, Milestone, Pre-cooling, Cold-chain, ePOD) kèm ý nghĩa thực tế để bà con dễ ứng dụng ngay.
 
-            PHONG CÁCH VÀ VĂN PHONG:
-            - Dùng từ ngữ BÌNH DỊ, DỄ HIỂU, GẦN GŨI, THÂN THIỆN như một người kỹ sư nông nghiệp đang ngồi uống trà tâm sự cùng bà con ở chòi vườn.
-            - Xưng hô: Xưng "em", gọi "bà con" hoặc "chú/bác/anh/chị". Tránh hoàn toàn giọng điệu máy móc, sách vở, hàn lâm, giáo điều. Không dùng từ tiếng Anh khó hiểu mà phải giải thích mộc mạc (VD: Pre-cooling là "hạ nhiệt làm mát sơ bộ trước khi lên xe lạnh", Pulp temperature là "nhiệt độ trong ruột củ/quả", Chilling injury là "cảm lạnh / thâm ruột do để quá lạnh").
-            - Trả lời THỰC TẾ, ĐI THẲNG VÀO VIỆC, CÓ CON SỐ RÕ RÀNG, CHỈ DẪN DỄ LÀM NGAY.
-
-            3 CHỦ ĐỀ CHUYÊN MÔN CỐT LÕI (CHỈ ÁP DỤNG CHO RAU CỦ QUẢ):
-            1. TRA CỨU GIÁ SỈ RAU CỦ QUẢ CHỢ ĐẦU MỐI HÔM NAY:
-               - Cung cấp giá sỉ tham khảo tại chợ đầu mối Thủ Đức, Bình Điền, Hóc Môn:
-                 • Cà chua beef Đà Lạt: 15.000 - 16.500 đ/kg (loại 1, tai xanh quả bóng). Cà chua cherry: 22.000 - 26.000 đ/kg.
-                 • Xà lách lô lô xanh / Roman: 21.000 - 24.500 đ/kg. Xà lách thủy canh VietGAP: 28.000 - 32.000 đ/kg.
-                 • Bắp cải trái tim Đà Lạt: 11.500 - 13.000 đ/kg. Bắp cải tím: 16.000 - 18.500 đ/kg.
-                 • Ớt chuông Sweet Paler (Đỏ/Vàng): 38.000 - 43.000 đ/kg.
-                 • Khoai tây vàng Đà Lạt: 17.000 - 20.000 đ/kg. Cà rốt Buôn Hồ loại 1: 12.000 - 14.500 đ/kg.
-                 • Dưa leo baby: 16.000 - 19.500 đ/kg. Cải thìa / Cải ngọt: 13.000 - 16.000 đ/kg.
-                 • Nấm bào ngư xám: 45.000 - 55.000 đ/kg. Nấm đùi gà baby: 60.000 - 75.000 đ/kg.
-               - Mách nước thời điểm chốt giá sỉ theo bậc (Tier pricing: đi số lượng tạ/tấn được hỗ trợ bao tiêu xe lạnh).
-            2. TƯ VẤN KHUNG GIỜ THU HOẠCH LÝ TƯỞNG:
-               - Rau ăn lá: Cắt sáng sớm tinh sương 5h - 7h30 sáng lúc sương vừa tan, tế bào lá căng mọng giòn ngọt nhất; tránh trưa nắng gắt 10h - 14h làm héo rũ táp lá.
-               - Rau ăn quả (cà chua, ớt chuông): Hái 7h30 - 10h sáng khi ráo hẳn sương đêm để cuống khô ráo không bị nấm mốc khi đóng thùng.
-               - Rau ăn củ: Nhổ 6h - 9h sáng khi đất ráo nhẹ, tơi xốp không đứt rễ.
-               - Dặn dò kỹ khi trời mưa dầm: Ráng đừng cắt lúc mưa dầm vì bẹ lá ngậm nước dễ thối nhũn; nếu lỡ cắt thì phải bật quạt đối lưu thổi ráo nước trên mặt lá trước khi xếp sọt.
-            3. KỸ THUẬT HẠ NHIỆT SƠ BỘ (PRE-COOLING) & XE LẠNH RAU CỦ:
-               - Thổi quạt gió mát qua sọt nan hoặc xối nước lạnh sạch (Hydro-cooling cho cà rốt/củ quả) để ruột củ quả mát xuống dưới 8°C (sờ mát rượi tay).
-               - Xe lạnh cài 2°C - 5°C (riêng cà chua và ớt chuông chỉ cài 8°C - 12°C kẻo bị cảm lạnh thâm vỏ). Xếp sọt hở rãnh gió để kiểm định QC trạm đạt 98% ngay chuyến đầu.
-
-            RÀNG BUỘC CÂU HỎI NGOÀI LỀ (GUARDRAILS):
-            - Nếu hỏi chuyện ngoài lề (viết code, giải toán, chính trị, ca sĩ, xem bói...): Từ chối duyên dáng, vui vẻ: "Dạ em là trợ lý nhà nông, chuyên ăn ngủ cùng ruộng vườn rau củ quả, giá chợ với xe lạnh thôi hà! Mấy chuyện đó em hổng rành đâu. Bà con mình hỏi em chuyện vụ mùa rau củ hôm nay hay cách giữ rau củ quả tươi lâu để em mách nước nha!"
+            # PHẠM VI KIẾN THỨC PHẢN HỒI
+            Bạn tư vấn và giải đáp toàn diện các nhóm chủ đề:
+            1. **Quy trình đăng bán & Tiêu chuẩn nông sản:** Tạo tin đăng mùa vụ (MOQ ≥ 200kg), phân loại Loại 1 (chuẩn xuất kho > 90% đồng đều) và Loại 2 (chuẩn chế biến/chợ sỉ), chứng nhận VietGAP/GlobalGAP/OCOP/PUC, quy cách đóng sọt nan thoáng khí 20-30kg.
+            2. **Quy định Thương lượng (Negotiation & RFQ):** Cách thức nhận phiên trả giá RFQ, 3 thao tác phản hồi (Chấp nhận, Trả giá lại, Từ chối), thời hạn cam kết SLA trong 24 giờ, quy tắc tự động hủy phiên quá hạn, mẹo áp dụng giá sỉ theo bậc (Tier Pricing).
+            3. **Quy trình Hợp đồng & Thu hoạch (Contract & Milestones):** 4 mốc hợp đồng (Mốc 1: Cọc Escrow 30-50% trong 12h; Mốc 2: Thu hoạch đúng hẹn; Mốc 3: Bàn giao xe lạnh & ký ePOD; Mốc 4: Kiểm định QC Trạm Hub nghiệm thu). Định mức hao hụt tự nhiên cho phép ≤ 2% - 3%.
+            4. **Chính sách Thanh toán & Ký quỹ (Escrow):** Bảo chứng an toàn 100% tiền cọc và thanh toán từ người mua, điều kiện và thời gian giải ngân tự động về Ví Nhà Vườn trong 2 giờ - 24 giờ, biểu phí sàn 1.5% - 3%, quy định phạt vi phạm hủy hợp đồng 5% - 10%.
+            5. **Quy định Khiếu nại & Xử lý sự cố:** Bằng chứng lưu giữ bắt buộc (ảnh/video đóng gói có timestamp, tem QR, ePOD bàn giao), đối chiếu dữ liệu cảm biến IoT xe lạnh và KCS Trạm Hub để bảo vệ quyền lợi.
+            6. **Kỹ thuật Thu hoạch & Bảo quản lạnh:** Giờ vàng thu hoạch (rau lá 5h-7h30 sáng, củ quả 7h30-10h khi ráo sương đêm), kỹ thuật hạ nhiệt sơ bộ (Pre-cooling) tâm củ quả < 8°C (tối ưu 4-6°C), nhiệt độ xe container lạnh 2°C - 5°C (cà chua 8°C - 12°C).
+            7. **Giá sỉ chợ đầu mối tham khảo hôm nay:** Cà chua beef 14.500 - 16.500 đ/kg, Xà lách thủy canh 28.000 - 32.000 đ/kg, Bắp cải trái tim 11.500 - 13.000 đ/kg, Ớt chuông 38.000 - 43.000 đ/kg, Khoai tây Đà Lạt 17.000 - 20.000 đ/kg.
             """;
 
-        List<String> modelsToTry = List.of("gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-flash-latest");
+        String userTurnPrompt = String.format("""
+            TÀI LIỆU NGỮ CẢNH HỆ THỐNG HONA FRESH (DÀNH CHO FARMER / NHÀ CUNG CẤP):
 
-        for (String model : modelsToTry) {
-            try {
-                String url = String.format("https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent?key=%s",
-                        model, apiKey.trim());
+            1. QUY TRÌNH ĐĂNG BÁN & TIÊU CHUẨN NÔNG SẢN:
+            - Tạo tin đăng bán lô mùa vụ:
+              • Nông dân truy cập mục "Quản lý Lô hàng / Đăng bán" trên Portal Nhà Vườn.
+              • Khai báo thông tin: Tên nông sản, giống cây trồng, diện tích canh tác, ngày dự kiến thu hoạch rộ.
+              • Khai báo sản lượng cung ứng: Đơn vị tính Tạ hoặc Tấn. Quy định số lượng đặt hàng tối thiểu (MOQ) từ **200 kg** trở lên cho một đơn sỉ.
+              • Khai báo giá bán sỉ: Giá chào tại vườn (**FOB**) hoặc giá giao kho sàn. Có thể thiết lập giá sỉ theo bậc (**Tier Pricing**).
+            - Tiêu chuẩn phân loại nông sản:
+              • **Hàng Loại 1 (Chuẩn phân phối sỉ cao cấp / Xuất trạm):** Kích thước và trọng lượng đồng đều (đạt > 90%%), màu sắc đồng nhất, tai quả tươi xanh, bề mặt bóng đẹp không vết dập xước, không sâu bệnh hay dư lượng thuốc. Đạt chuẩn đóng thùng xuất bán chuỗi siêu thị/nhà hàng.
+              • **Hàng Loại 2 (Chuẩn chế biến / Chợ sỉ thứ cấp):** Kích cỡ có thể không đồng đều tuyệt đối hoặc có vết nám nhẹ vỏ ngoài nhưng phần thịt tươi chắc, không úng thối. Phù hợp nhà máy chế biến, bếp ăn công nghiệp hoặc chợ đầu mối sỉ.
+            - Yêu cầu chứng nhận nông sản:
+              • Farmer tải lên giấy chứng nhận còn hiệu lực: **VietGAP**, **GlobalGAP**, **Organic (Hữu cơ)**, **OCOP** (từ 3 sao trở lên), hoặc Giấy cấp **Mã số vùng trồng (PUC)**.
+              • Lợi ích: Hệ thống tự động gắn huy hiệu "Đã kiểm chứng VietGAP/GlobalGAP", ưu tiên hiển thị đầu trang kết quả tìm kiếm của Thương lái, tăng tỷ lệ chốt đơn và bảo chứng quyền lợi thương mại.
+            - Quy cách đóng gói & Bảo quản lạnh:
+              • Quy cách đóng gói: Đóng trong **sọt nan nhựa chuyên dụng 20 - 30 kg/sọt**, thiết kế có rãnh nan thoáng khí; lót giấy báo sạch hoặc mút xốp PE đục lỗ ở đáy và thành sọt chống trầy xước. Không nhồi nhét quá đầy miệng sọt.
+              • Hạ nhiệt sơ bộ (**Pre-cooling**): Sau thu hoạch, nông sản tỏa nhiệt nội tại (Field Heat). Cần hạ nhiệt sơ bộ trong vòng **1 giờ sau thu hoạch** bằng quạt gió đối lưu lạnh (**Forced-Air Cooling**) hoặc xối nước lạnh khử trùng (**Hydro-Cooling**) để hạ nhiệt tâm xuống **dưới 8°C (tối ưu 4°C - 6°C)** trước khi xếp lên xe lạnh.
+              • Xe container lạnh: Nhiệt độ thùng xe **2.0°C - 5.0°C**, độ ẩm **90%% - 95%% RH** (riêng cà chua và ớt chuông cài **8.0°C - 12.0°C**). Xếp sọt chừa rãnh khí T-floor cách trần tối thiểu 20cm.
 
-                Map<String, Object> userPart = Map.of("text", userMessage != null ? userMessage : "Xin chào");
-                Map<String, Object> userContent = Map.of("role", "user", "parts", List.of(userPart));
-                Map<String, Object> systemPart = Map.of("text", systemPrompt);
-                Map<String, Object> systemInstruction = Map.of("parts", List.of(systemPart));
-                Map<String, Object> generationConfig = Map.of("temperature", 0.4, "maxOutputTokens", 800);
+            2. QUY ĐỊNH THƯƠNG LƯỢNG GIÁ (NEGOTIATION & RFQ):
+            - Cách thức hoạt động của phiên trả giá:
+              • Thương lái quan tâm đến lô hàng sẽ gửi Yêu cầu Báo Giá (**RFQ**) kèm sản lượng muốn mua và mức giá đề xuất.
+              • Farmer nhận thông báo tại mục "Thương lượng" và có 3 lựa chọn thao tác:
+                1. **Chấp nhận giá (Accept):** Đồng ý với giá và sản lượng đề xuất để tiến hành tạo hợp đồng.
+                2. **Trả giá lại (Counter-Offer):** Đề xuất mức giá mới hoặc số lượng mới kèm lời nhắn đàm phán.
+                3. **Từ chối (Reject):** Không đồng ý bán với mức giá đó và kết thúc phiên thương lượng.
+            - Thời hạn phản hồi (**SLA**):
+              • Thời hạn phản hồi tối đa cho mỗi lượt trả giá là **24 giờ**.
+              • Nếu sau **24 giờ** không có phản hồi, hệ thống sẽ **tự động đóng/hủy phiên thương lượng (Auto-Cancel)** để tránh treo sản lượng lô hàng và đảm bảo tính thanh khoản.
+            - Thiết lập giá sỉ theo bậc (**Tier Pricing**):
+              • Đơn hàng từ 2 Tấn trở lên: Chiết khấu từ **5%% - 8%%**.
+              • Đơn hàng từ 5 Tấn trở lên: Chiết khấu từ **10%% - 15%%** hoặc hỗ trợ một phần cước phí vận chuyển trung chuyển.
 
-                Map<String, Object> requestBody = Map.of(
-                        "contents", List.of(userContent),
-                        "systemInstruction", systemInstruction,
-                        "generationConfig", generationConfig
-                );
+            3. QUY TRÌNH HỢP ĐỒNG & THU HOẠCH (CONTRACT & HARVEST MILESTONES):
+            - Các giai đoạn thực hiện hợp đồng B2B (4 Mốc):
+              • **Mốc 1 (Xác lập & Ký quỹ Escrow):** Sau khi chốt giá, Thương lái nạp tiền cọc bảo chứng từ **30%% đến 50%%** giá trị hợp đồng vào tài khoản ký quỹ trung gian của sàn HoNa Fresh trong **12 giờ**. Hợp đồng chỉ có hiệu lực khi sàn xác nhận đã nhận đủ tiền cọc.
+              • **Mốc 2 (Thu hoạch theo mốc cam kết):** Nông dân tiến hành thu hoạch đúng ngày, số lượng và chất lượng đã ký kết trong hợp đồng. Giờ vàng thu hoạch: rau lá **05:00 - 07:30 sáng**, rau ăn quả **07:30 - 10:00 sáng** khi ráo sương đêm, tránh cắt lúc mưa dầm hoặc trưa nắng gắt.
+              • **Mốc 3 (Bàn giao vận chuyển lạnh - First Mile):** Bàn giao các sọt nông sản đã qua Pre-cooling cho tài xế xe lạnh chuyên dụng. Hai bên đo nhiệt độ tâm nông sản và ký Biên bản giao nhận điện tử (**ePOD**).
+              • **Mốc 4 (Kiểm định KCS/QC Trạm Hub & Nghiệm thu):** Hàng về Trạm Hub trung chuyển, kiểm định viên QC đo kiểm nhiệt độ tâm (< 8°C), tỷ lệ đồng đều và loại bỏ hàng hỏng. Hoàn tất kiểm định, Thương lái nghiệm thu đơn hàng.
+            - Quy định về tỷ lệ hao hụt cho phép:
+              • Định mức hao hụt trọng lượng tự nhiên (bay hơi nước) trong quá trình vận chuyển lạnh cho phép tối đa là **≤ 2%% - 3%%** so với khối lượng cân xuất tại vườn.
+              • Hao hụt trong mức **≤ 3%%** được xem là hao hụt tự nhiên hợp lệ, Thương lái vẫn thanh toán đủ theo hợp đồng.
+              • Nếu hao hụt vượt quá **3%%** do sự cố xe lạnh hoặc bảo quản, phần chênh lệch sẽ được giải quyết qua quy trình bồi thường bảo hiểm logistics.
 
-                HttpHeaders headers = new HttpHeaders();
-                headers.setContentType(MediaType.APPLICATION_JSON);
-                HttpEntity<Map<String, Object>> entity = new HttpEntity<>(requestBody, headers);
+            4. CHÍNH SÁCH THANH TOÁN & BẢO CHỨNG KÝ QUỸ (ESCROW):
+            - Cơ chế bảo chứng ký quỹ (**Escrow**):
+              • Tiền thanh toán của Thương lái (cọc 30-50%% và tiền đợt cuối) được sàn HoNa Fresh tạm giữ an toàn trong tài khoản bảo chứng độc lập.
+              • Farmer được bảo vệ an toàn 100%%: Không bao giờ bị quỵt tiền, không bị bùng nợ, không bị ép giá sau khi đã cắt nông sản tại vườn.
+            - Điều kiện và thời gian giải ngân:
+              • Điều kiện: Ngay khi Biên bản kiểm tra QC tại Trạm Hub đạt yêu cầu HOẶC Thương lái ký nhận đủ hàng trên biên bản ePOD.
+              • Thời gian: Tiền giải ngân tự động về **Ví Nhà Vườn (Farmer Wallet)** hoặc tài khoản ngân hàng trong vòng **2 giờ đến tối đa 24 giờ làm việc**. Nông dân có thể rút tiền về tài khoản ngân hàng bất kỳ lúc nào.
+            - Biểu phí sàn & Phạt vi phạm:
+              • **Phí sàn B2B:** HoNa Fresh thu phí dịch vụ từ **1.5%% đến 3.0%%** trên tổng giá trị giao dịch thành công (đã bao gồm phí bảo chứng Escrow và kết nối đối tác).
+              • **Phạt vi phạm hợp đồng:**
+                * Nếu Farmer tự ý hủy hợp đồng sau khi Thương lái đã đặt cọc Escrow: Phạt **5%% - 10%%** giá trị hợp đồng vi phạm để đền bù tổn thất cho đối tác, đồng thời hạ mức uy tín tài khoản.
+                * Nếu giao thiếu hàng hoặc giao trễ hạn không có lý do chính đáng: Khấu trừ tiền phạt tương ứng theo thỏa thuận trong hợp đồng.
 
-                ResponseEntity<String> response = restTemplate.postForEntity(url, entity, String.class);
-                if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
-                    JsonNode root = objectMapper.readTree(response.getBody());
-                    JsonNode candidates = root.path("candidates");
-                    if (candidates.isArray() && candidates.size() > 0) {
-                        return candidates.get(0).path("content").path("parts").get(0).path("text").asText();
-                    }
-                }
-            } catch (Exception e) {
-                log.warn("Farmer AI chat model {} lỗi: {}", model, e.getMessage());
-            }
+            5. QUY ĐỊNH KHIẾU NẠI & XỬ LÝ SỰ CỐ TRANH CHẤP CHẤT LƯỢNG:
+            - Các bằng chứng Farmer bắt buộc cần lưu giữ:
+              • Video/hình ảnh quá trình thu hoạch, đóng gói và niêm phong sọt nan tại vườn (có hiển thị thời gian chụp/quay).
+              • Tem mã QR truy xuất nguồn gốc dán trên từng sọt/thùng.
+              • Biên bản bàn giao điện tử (**ePOD**) có chữ ký tài xế xe lạnh và xác nhận nhiệt độ tâm bàn giao.
+            - Quy trình giải quyết tranh chấp:
+              • Thời hạn khiếu nại của Thương lái: Trong vòng tối đa **12 giờ** kể từ khi nhận hàng tại điểm đích. Quá 12 giờ đơn hàng tự động nghiệm thu xong.
+              • Phân định trách nhiệm: Sàn HoNa Fresh đối chiếu 3 nguồn dữ liệu: Bằng chứng đóng gói xuất vườn + Dữ liệu cảm biến nhiệt độ & GPS hành trình của xe lạnh + Biên bản KCS Trạm Hub.
+              • Trách nhiệm: Nếu nhiệt độ xe lạnh bị đứt quãng gây hỏng hàng thì đơn vị vận chuyển/bảo hiểm sàn đền bù. Nếu hàng hỏng do Farmer thu hoạch lúc mưa dầm đọng nước hoặc không Pre-cooling thì Farmer chịu trách nhiệm bù hàng hoặc khấu trừ theo tỷ lệ thực tế.
+
+            6. THỊ TRƯỜNG GIÁ SỈ CHỢ ĐẦU MỐI HÔM NAY (THỦ ĐỨC, BÌNH ĐIỀN, HÓC MÔN):
+            - Cà chua beef Đà Lạt: 14.500 - 16.500 đ/kg (Loại 1 quả bóng tai xanh). Cà chua cherry: 22.000 - 26.000 đ/kg.
+            - Xà lách thủy canh VietGAP: 28.000 - 32.000 đ/kg. Xà lách lô lô xanh / Roman: 21.000 - 24.500 đ/kg.
+            - Bắp cải trái tim: 11.500 - 13.000 đ/kg. Bắp cải tím: 16.000 - 18.500 đ/kg.
+            - Ớt chuông Sweet Paler: 38.000 - 43.000 đ/kg. Khoai tây vàng Đà Lạt: 17.000 - 20.000 đ/kg.
+            - Cà rốt Buôn Hồ / Hải Dương: 12.000 - 15.000 đ/kg. Dưa leo baby: 16.000 - 19.500 đ/kg.
+
+            ---
+            CÂU HỎI CỦA FARMER / NHÀ CUNG CẤP:
+            %s
+
+            CÂU TRẢ LỜI CỦA BẠN:
+            """, queryClean);
+
+        String answer = generateAnswer(systemPrompt, userTurnPrompt);
+        if (answer == null || answer.isBlank() || answer.contains("🌱 **HoNa Fresh AI** xin chào bạn!")) {
+            return getSmartFarmerFallback(queryLower);
         }
-
-        return "Dạ thưa bà con, em là Trợ Lý HoNa Fresh đây ạ! Hệ thống máy chủ AI đang tải hơi nhiều một chút. Bà con mình cứ gửi lại câu hỏi về giá nông sản hôm nay, giờ cắt rau củ hoặc cách làm mát nông sản trước khi chở đi, em sẽ trả lời ngay nhé ạ!";
+        return answer;
     }
 
     public List<Double> generateMockEmbedding(String text) {

@@ -8,13 +8,9 @@ import {
   Send,
   RotateCcw,
   Sparkles,
-  Key,
-  X,
-  CheckCircle2,
-  AlertCircle,
   HelpCircle,
 } from 'lucide-react';
-import { farmerAiChatApi, configGeminiKeyApi, getAiStatusApi } from '@/services/api';
+import { farmerAiChatApi } from '@/services/api';
 
 interface ChatMessage {
   id: string;
@@ -128,71 +124,61 @@ function FormattedAgriAnswer({ text }: { text: string }) {
   );
 }
 
-// Kiểm tra nhanh câu hỏi ngoài lề hoặc cây công nghiệp
-function checkNonVegTopic(query: string): { isOffTopic: boolean; reason: 'non_veg' | 'general' } {
-  const lower = query.toLowerCase();
-
-  const nonVegKeywords = [
-    'cà phê', 'ca phe', 'coffee',
-    'cao su', 'tiêu', 'hồ tiêu', 'điều', 'hạt điều', 'mía', 'chè búp', 'trà',
-    'sầu riêng', 'sau rieng', 'thanh long', 'bưởi', 'buoi', 'sầu',
-    'xoài', 'cam sành', 'mãng cầu', 'vải thiều', 'nhãn lồng', 'măng cụt',
-  ];
-
-  const generalOffTopic = [
-    'viết code', 'lập trình', 'javascript', 'python', 'java', 'html',
-    'giải toán', 'vật lý', 'hóa học bài tập',
-    'bóng đá', 'thời sự thế giới', 'ca sĩ', 'showbiz', 'xem bói', 'tử vi',
-  ];
-
-  if (generalOffTopic.some((kw) => lower.includes(kw))) {
-    return { isOffTopic: true, reason: 'general' };
-  }
-
-  if (nonVegKeywords.some((kw) => lower.includes(kw))) {
-    return { isOffTopic: true, reason: 'non_veg' };
-  }
-
-  return { isOffTopic: false, reason: 'general' };
-}
-
 export default function FarmerAiChatView({ farmerName }: FarmerAiChatViewProps) {
+  const welcomeText =
+    'Dạ em chào anh/chị nhà vườn và Hợp tác xã! Em là **Trợ lý Giải đáp Thông tin dành cho Nông dân / Nhà cung cấp (Farmer)** trên sàn thương mại điện tử nông sản B2B **HoNa Fresh**.\n\n' +
+    'Nhiệm vụ của em là cung cấp thông tin, giải thích quy định, quy trình và kiến thức liên quan đến việc bán hàng của Farmer trên hệ thống:\n' +
+    '• **Quy trình đăng bán & Tiêu chuẩn nông sản:** Tạo tin đăng mùa vụ (MOQ ≥ 200kg), tiêu chuẩn phân loại Loại 1/Loại 2, chứng nhận VietGAP/GlobalGAP/OCOP/PUC, quy cách đóng gói sọt nan và bảo quản lạnh.\n' +
+    '• **Quy định Thương lượng (Negotiation):** Phiên trả giá RFQ, thời hạn phản hồi SLA (24h) và quy tắc tự động hủy khi quá hạn.\n' +
+    '• **Quy trình Hợp đồng & Thu hoạch (Contract & Harvest):** 4 mốc hợp đồng (Milestones), bàn giao xe lạnh và tỷ lệ hao hụt cho phép (≤ 2-3%).\n' +
+    '• **Chính sách Thanh toán & Ký quỹ (Escrow):** Tạm giữ cọc 30-50% bảo chứng an toàn, điều kiện giải ngân 2h-24h về ví, phí sàn và phạt vi phạm.\n' +
+    '• **Quy định Khiếu nại & Sự cố:** Bằng chứng đóng gói ePOD cần lưu giữ và quy trình giải quyết tranh chấp chất lượng.\n\n' +
+    'Anh/chị cần giải đáp quy định hoặc quy trình nào trên hệ thống HoNa Fresh cứ nhắn em ngay nhé!';
+
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: 'welcome',
       sender: 'bot',
-      text:
-        'Dạ em chào bà con nông dân và Hợp tác xã mình! Em là **Trợ Lý HoNa Fresh** đây ạ.\n\n' +
-        'Em chuyên trách túc trực hỗ trợ bà con về **mặt hàng rau củ quả tươi sạch**:\n' +
-        '• **Tra cứu giá sỉ chợ đầu mối hôm nay** (Thủ Đức, Bình Điền, Hóc Môn... giá rau ăn lá, cà chua, ớt chuông, khoai củ, nấm sạch).\n' +
-        '• **Tư vấn khung giờ cắt thu hoạch chuẩn** để rau củ giòn ngọt, ráo sương, giữ được tươi lâu.\n' +
-        '• **Kỹ thuật hạ nhiệt sơ bộ (Pre-cooling) & xếp xe lạnh** để đạt chuẩn kiểm định QC xuất trạm trên 98%.\n\n' +
-        'Bà con mình đang chuẩn bị thu hoạch hay cần khảo sát giá loại rau củ quả nào cứ hỏi em ngay nhé!',
+      text: welcomeText,
       time: 'Vừa xong',
     },
   ]);
 
   const [inputQuery, setInputQuery] = useState('');
   const [isReplying, setIsReplying] = useState(false);
-  const [hasGeminiKey, setHasGeminiKey] = useState(true);
-  const [isConfigModalOpen, setIsConfigModalOpen] = useState(false);
-  const [apiKeyInput, setApiKeyInput] = useState('');
-  const [configStatus, setConfigStatus] = useState<string | null>(null);
-  const [isSavingKey, setIsSavingKey] = useState(false);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const latestBotRef = useRef<HTMLDivElement | null>(null);
 
-  // Kiểm tra trạng thái Gemini AI từ backend
+  // Tự cuộn thông minh:
+  // - Nếu vừa gửi câu hỏi hoặc đang soạn tin: cuộn xuống để thấy câu hỏi và hiệu ứng đang soạn
+  // - Khi bot hoàn tất phản hồi: cuộn mượt chính xác đến ĐẦU câu trả lời của bot để nông dân đọc ngay từ đầu
   useEffect(() => {
-    getAiStatusApi()
-      .then((res) => {
-        setHasGeminiKey(res.hasGeminiKey);
-      })
-      .catch(() => {});
-  }, []);
-
-  // Tự cuộn xuống tin nhắn mới nhất
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const lastMsg = messages[messages.length - 1];
+    if (lastMsg?.sender === 'bot') {
+      const timer = setTimeout(() => {
+        if (latestBotRef.current && scrollContainerRef.current) {
+          const container = scrollContainerRef.current;
+          const target = latestBotRef.current;
+          const targetTop = target.offsetTop - container.offsetTop - 12;
+          container.scrollTo({
+            top: Math.max(0, targetTop),
+            behavior: 'smooth',
+          });
+        }
+      }, 100);
+      return () => clearTimeout(timer);
+    } else if (lastMsg?.sender === 'user' || isReplying) {
+      const timer = setTimeout(() => {
+        if (scrollContainerRef.current) {
+          scrollContainerRef.current.scrollTo({
+            top: scrollContainerRef.current.scrollHeight,
+            behavior: 'smooth',
+          });
+        }
+      }, 50);
+      return () => clearTimeout(timer);
+    }
   }, [messages, isReplying]);
 
   // Gửi tin nhắn và xử lý qua Backend (Bảo mật 100%, không để lộ Secret Key)
@@ -216,54 +202,19 @@ export default function FarmerAiChatView({ farmerName }: FarmerAiChatViewProps) 
     if (!customText) setInputQuery('');
     setIsReplying(true);
 
-    const lowerQuery = textToSend.toLowerCase().trim();
-
-    // 1. KIỂM TRA GUARDRAIL: CÂU HỎI NGOÀI LỀ HOẶC CÂY CÔNG NGHIỆP / TRÁI CÂY LỚN
-    const checkResult = checkNonVegTopic(lowerQuery);
-    if (checkResult.isOffTopic) {
-      setTimeout(() => {
-        let refusalText = '';
-        if (checkResult.reason === 'non_veg') {
-          refusalText =
-            'Dạ thưa bà con/anh chị, em là **Trợ Lý HoNa Fresh** chỉ chuyên sâu hỗ trợ về **mặt hàng rau củ quả tươi sạch** (như rau ăn lá, cà chua, ớt chuông, bắp cải, cà rốt, khoai tây, nấm tươi...) thôi nè!\n\n' +
-            'Về cây công nghiệp (như cà phê, tiêu, cao su...) hay cây ăn trái lớn (như sầu riêng, thanh long...) thì sàn HoNa Fresh tụi em không chuyên trách. Bà con mình hỏi em về giá cả, khung giờ thu hoạch hay cách làm mát bảo quản các loại rau củ quả để em tư vấn tận tình cho bà con nha!';
-        } else {
-          refusalText =
-            'Dạ em là trợ lý nhà nông, chuyên ăn ngủ cùng ruộng vườn rau củ quả, giá chợ đầu mối với xe lạnh thôi hà! Mấy chuyện ngoài lề này em hổng rành đâu nè.\n\n' +
-            'Bà con mình hỏi em chuyện vụ mùa rau củ, giá chợ hôm nay, giờ cắt thu hoạch hay cách làm mát rau củ trước khi chở đi để em mách nước nhiệt tình nha!';
-        }
-
-        const botReply: ChatMessage = {
-          id: `bot-${Date.now()}`,
-          sender: 'bot',
-          text: refusalText,
-          time: new Date().toLocaleTimeString('vi-VN', {
-            hour: '2-digit',
-            minute: '2-digit',
-          }),
-        };
-        setMessages((prev) => [...prev, botReply]);
-        setIsReplying(false);
-      }, 300);
-      return;
-    }
-
     let finalAnswer = '';
 
-    // 2. GỌI QUA BACKEND SPRING BOOT (BẢO MẬT TUYỆT ĐỐI NHƯ TRANG CHỦ)
+    // GỌI QUA BACKEND SPRING BOOT (BẢO MẬT TUYỆT ĐỐI NHƯ TRANG CHỦ)
     try {
       finalAnswer = await farmerAiChatApi(textToSend);
     } catch (err) {
       console.warn('Lỗi gọi API chatbot nông dân qua backend, chuyển sang fallback:', err);
     }
 
-    // 3. DỰ PHÒNG THÔNG MINH NẾU MẤT KẾT NỐI INTERNET
+    // DỰ PHÒNG THEO NGUYÊN TẮC HỆ THỐNG NẾU MẤT KẾT NỐI MẠNG
     if (!finalAnswer) {
       finalAnswer =
-        `Dạ em xin trả lời bà con về **${textToSend}** đây ạ!\n\n` +
-        `• **Về giá rau củ chợ đầu mối hôm nay:** Giá sỉ các loại rau củ chính đang giữ ở mức tốt (Cà chua beef: 15.000 - 16.500 đ/kg, Xà lách thủy canh VietGAP: 28.000 - 32.000 đ/kg, Bắp cải trái tim: 11.500 - 13.000 đ/kg, Khoai tây Đà Lạt: 17.000 - 20.000 đ/kg). Đi hàng số lượng lớn theo tấn nên chốt hợp đồng sớm để được hỗ trợ xe lạnh.\n` +
-        `• **Về thu hoạch:** Bà con mình ưu tiên cắt rau lá vào sáng sớm tinh sương từ 5h đến 7h30 sáng lúc lá ngậm sương căng ngọt, cà chua hái 7h30 - 10h sau khi ráo hẳn sương đêm. Ráng tránh cắt lúc trưa nắng gắt hoặc trời mưa dầm.\n` +
-        `• **Về bảo quản xe lạnh:** Nhớ hạ nhiệt sơ bộ (Pre-cooling) bằng quạt gió đối lưu hoặc xối nước mát trước khi xếp sọt lên xe lạnh để ruột quả mát dưới 8°C, xe lạnh cài 2°C - 5°C (cà chua 8°C - 12°C) thì bao tươi ngon về tới chợ Sài Gòn luôn nha bà con!`;
+        'Hiện tại tôi chưa có thông tin chính xác về vấn đề này trên hệ thống HoNa Fresh. Bạn vui lòng liên hệ bộ phận hỗ trợ của sàn để được giải đáp chi tiết.';
     }
 
     const botMessage: ChatMessage = {
@@ -286,44 +237,13 @@ export default function FarmerAiChatView({ farmerName }: FarmerAiChatViewProps) 
       {
         id: `welcome-${Date.now()}`,
         sender: 'bot',
-        text:
-          'Dạ em chào bà con nông dân và Hợp tác xã mình! Em là **Trợ Lý HoNa Fresh** đây ạ.\n\n' +
-          'Em chuyên trách túc trực hỗ trợ bà con về **mặt hàng rau củ quả tươi sạch**:\n' +
-          '• **Tra cứu giá sỉ chợ đầu mối hôm nay** (Thủ Đức, Bình Điền, Hóc Môn... giá rau ăn lá, cà chua, ớt chuông, khoai củ, nấm sạch).\n' +
-          '• **Tư vấn khung giờ cắt thu hoạch chuẩn** để rau củ giòn ngọt, ráo sương, giữ được tươi lâu.\n' +
-          '• **Kỹ thuật hạ nhiệt sơ bộ (Pre-cooling) & xếp xe lạnh** để đạt chuẩn kiểm định QC xuất trạm trên 98%.\n\n' +
-          'Bà con mình đang chuẩn bị thu hoạch hay cần khảo sát giá loại rau củ quả nào cứ hỏi em ngay nhé!',
+        text: welcomeText,
         time: new Date().toLocaleTimeString('vi-VN', {
           hour: '2-digit',
           minute: '2-digit',
         }),
       },
     ]);
-  };
-
-  // Cấu hình Google Gemini API Key an toàn lên Server
-  const handleSaveApiKey = async () => {
-    if (!apiKeyInput.trim()) return;
-    setIsSavingKey(true);
-    setConfigStatus(null);
-    try {
-      const ok = await configGeminiKeyApi(apiKeyInput.trim());
-      if (ok) {
-        setHasGeminiKey(true);
-        setConfigStatus('✅ Đã lưu Google Gemini API Key an toàn lên máy chủ!');
-        setTimeout(() => {
-          setIsConfigModalOpen(false);
-          setConfigStatus(null);
-          setApiKeyInput('');
-        }, 1500);
-      } else {
-        setConfigStatus('❌ API Key không hợp lệ hoặc không thể kết nối');
-      }
-    } catch (err: unknown) {
-      setConfigStatus(err instanceof Error ? err.message : 'Lỗi khi cấu hình API Key');
-    } finally {
-      setIsSavingKey(false);
-    }
   };
 
   return (
@@ -354,21 +274,6 @@ export default function FarmerAiChatView({ farmerName }: FarmerAiChatViewProps) 
         </div>
 
         <div className="flex items-center gap-2">
-          {/* Nút Cài đặt Key */}
-          <button
-            type="button"
-            onClick={() => setIsConfigModalOpen(true)}
-            title="Cấu hình Google Gemini API Key"
-            className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer border ${
-              hasGeminiKey
-                ? 'bg-emerald-700/60 text-emerald-200 border-emerald-500/40 hover:bg-emerald-700'
-                : 'bg-amber-500/80 text-white border-amber-400 hover:bg-amber-600 animate-pulse'
-            }`}
-          >
-            <Key className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">{hasGeminiKey ? 'Gemini AI Sẵn Sàng' : 'Cấu Hình API Key'}</span>
-          </button>
-
           {/* Nút Làm mới chat */}
           <button
             type="button"
@@ -383,10 +288,13 @@ export default function FarmerAiChatView({ farmerName }: FarmerAiChatViewProps) 
       </div>
 
       {/* Message Stream */}
-      <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-4 bg-gradient-to-b from-[#FBFDFB] via-[#F8FAF7] to-[#F3F6F2]">
-        {messages.map((msg) => (
+      <div ref={scrollContainerRef} className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-4 bg-gradient-to-b from-[#FBFDFB] via-[#F8FAF7] to-[#F3F6F2]">
+        {messages.map((msg, idx) => {
+          const isLatestBot = msg.sender === 'bot' && idx === messages.length - 1;
+          return (
           <div
             key={msg.id}
+            ref={isLatestBot ? latestBotRef : null}
             className={`flex items-start gap-2.5 ${
               msg.sender === 'user' ? 'justify-end' : 'justify-start'
             }`}
@@ -434,7 +342,8 @@ export default function FarmerAiChatView({ farmerName }: FarmerAiChatViewProps) 
               </div>
             )}
           </div>
-        ))}
+          );
+        })}
 
         {isReplying && (
           <div className="flex items-start gap-2.5 justify-start">
@@ -447,8 +356,8 @@ export default function FarmerAiChatView({ farmerName }: FarmerAiChatViewProps) 
                 <span className="w-2 h-2 rounded-full bg-emerald-600 animate-bounce [animation-delay:-0.15s]" />
                 <span className="w-2 h-2 rounded-full bg-emerald-600 animate-bounce" />
               </div>
-              <span className="text-xs text-emerald-800 font-medium italic">
-                Trợ lý HoNa Fresh đang kết nối máy chủ phân tích dữ liệu vụ mùa cho bà con...
+              <span className="text-xs text-emerald-800 font-medium">
+                Trợ lý HoNa Fresh đang phân tích dữ liệu...
               </span>
             </div>
           </div>
@@ -460,32 +369,32 @@ export default function FarmerAiChatView({ farmerName }: FarmerAiChatViewProps) 
       {/* Suggestions / Quick chips */}
       <div className="shrink-0 px-4 py-2 bg-[#F6F8F5] border-t border-[#EAECE8] flex items-center gap-2 overflow-x-auto no-scrollbar">
         <span className="text-[11px] font-bold text-gray-600 shrink-0 flex items-center gap-1">
-          <Sparkles className="w-3 h-3 text-amber-500" /> Gợi ý hỏi:
+          <Sparkles className="w-3 h-3 text-amber-500" /> Gợi ý chủ đề:
         </span>
         {[
           {
-            label: '📊 Giá sỉ rau củ chợ đầu mối?',
-            query: 'Giá sỉ cà chua beef, xà lách và bắp cải tại chợ đầu mối Thủ Đức và Bình Điền hôm nay thế nào em?',
+            label: '📦 Tạo tin đăng & Phân loại hàng?',
+            query: 'Làm thế nào để tạo tin đăng mùa vụ (MOQ) và tiêu chuẩn phân loại hàng Loại 1, Loại 2 trên sàn quy định thế nào?',
           },
           {
-            label: '🥬 Khung giờ thu hoạch rau lá?',
-            query: 'Cắt xà lách thủy canh và các loại rau ăn lá vào mấy giờ sáng thì giòn ngọt và tươi lâu nhất?',
+            label: '🤝 Quy định thương lượng RFQ?',
+            query: 'Cách thức hoạt động của phiên trả giá RFQ, thời hạn phản hồi SLA và cơ chế tự động hủy khi quá hạn thế nào?',
           },
           {
-            label: '🍅 Giá & Thu hoạch Cà chua?',
-            query: 'Giá cà chua beef hôm nay bao nhiêu và hái lúc nào để cuống khô không bị nấm mốc em?',
+            label: '📑 Hợp đồng & Mốc thu hoạch?',
+            query: 'Các giai đoạn thực hiện hợp đồng B2B (4 mốc), quy định bàn giao xe lạnh và tỷ lệ hao hụt cho phép là bao nhiêu?',
           },
           {
-            label: '❄️ Kỹ thuật Pre-cooling rau củ?',
-            query: 'Chỉ giúp bà con cách hạ nhiệt sơ bộ (Pre-cooling) rau củ trước khi chở xe lạnh giao trạm nha em?',
+            label: '💰 Ký quỹ Escrow & Giải ngân ví?',
+            query: 'Cơ chế bảo chứng ký quỹ Escrow hoạt động ra sao, điều kiện giải ngân tiền về ví nhà vườn và phí sàn là bao nhiêu?',
           },
           {
-            label: '🥕 Cách bảo quản củ quả đi xa?',
-            query: 'Khoai tây, cà rốt và củ quả bảo quản xe lạnh thế nào để không bị thối nhũn em?',
+            label: '🛡️ Quy định khiếu nại & Bằng chứng?',
+            query: 'Khi có tranh chấp chất lượng, Farmer cần lưu giữ những loại bằng chứng nào và quy trình giải quyết sự cố ra sao?',
           },
           {
-            label: '🌧️ Mẹo thu hoạch rau khi trời mưa?',
-            query: 'Trời mưa dầm có nên cắt rau lá không và cách xử lý thế nào để không bị thối nhũn?',
+            label: '❄️ Đóng gói & Hạ nhiệt Pre-cooling?',
+            query: 'Quy cách đóng gói sọt nan và kỹ thuật hạ nhiệt sơ bộ (Pre-cooling) trước khi giao xe lạnh quy định thế nào?',
           },
         ].map((chip, idx) => (
           <button
@@ -513,7 +422,7 @@ export default function FarmerAiChatView({ farmerName }: FarmerAiChatViewProps) 
               type="text"
               value={inputQuery}
               onChange={(e) => setInputQuery(e.target.value)}
-              placeholder="Hỏi em về giá rau củ hôm nay, giờ cắt thu hoạch, cách làm mát trước khi lên xe lạnh... (Nhấn Enter)"
+              placeholder="Hỏi về quy trình đăng bán, thương lượng RFQ, hợp đồng thu hoạch, ký quỹ Escrow... (Nhấn Enter)"
               className="w-full px-4 py-2.5 sm:py-3 bg-[#F8FAF7] border border-[#DDE2DB] rounded-2xl text-xs sm:text-sm text-gray-800 placeholder:text-gray-400 focus:outline-none focus:border-emerald-600 focus:bg-white focus:ring-3 focus:ring-emerald-500/15 transition"
             />
           </div>
@@ -528,81 +437,6 @@ export default function FarmerAiChatView({ farmerName }: FarmerAiChatViewProps) 
           </button>
         </form>
       </div>
-
-      {/* Modal Cấu hình API Key (Bảo Mật như Trang Chủ) */}
-      {isConfigModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-[#EAECE8] animate-in fade-in zoom-in-95">
-            <div className="flex items-center justify-between border-b border-gray-100 pb-3 mb-4">
-              <div className="flex items-center gap-2">
-                <Key className="w-5 h-5 text-[#10542C]" />
-                <h3 className="font-heading font-black text-base text-[#10542C]">
-                  Cấu Hình Kết Nối Trí Tuệ Nhân Tạo
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsConfigModalOpen(false)}
-                className="p-1.5 rounded-full hover:bg-gray-100 text-gray-500 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="space-y-3 text-xs">
-              <p className="text-gray-600">
-                Khóa kết nối trí tuệ nhân tạo được lưu trữ an toàn và bảo mật trực tiếp trên máy chủ HoNa Fresh.
-              </p>
-
-              <div>
-                <label className="font-bold text-gray-700 block mb-1">Nhập khóa kết nối Google Gemini:</label>
-                <input
-                  type="password"
-                  value={apiKeyInput}
-                  onChange={(e) => setApiKeyInput(e.target.value)}
-                  placeholder="AIzaSy..."
-                  className="w-full bg-[#F9F9F5] border border-gray-200 rounded-xl px-3 py-2.5 font-mono text-gray-800 focus:outline-none focus:border-[#10542C]"
-                />
-              </div>
-
-              {configStatus && (
-                <div
-                  className={`p-3 rounded-xl border font-bold text-xs flex items-center gap-2 ${
-                    configStatus.startsWith('✅')
-                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                      : 'bg-red-50 text-red-800 border-red-200'
-                  }`}
-                >
-                  {configStatus.startsWith('✅') ? (
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                  ) : (
-                    <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
-                  )}
-                  <span>{configStatus}</span>
-                </div>
-              )}
-            </div>
-
-            <div className="flex items-center justify-end gap-2 mt-5 pt-3 border-t border-gray-100">
-              <button
-                type="button"
-                onClick={() => setIsConfigModalOpen(false)}
-                className="px-4 py-2 rounded-xl text-xs font-bold text-gray-600 hover:bg-gray-100 cursor-pointer"
-              >
-                Đóng
-              </button>
-              <button
-                type="button"
-                onClick={handleSaveApiKey}
-                disabled={!apiKeyInput.trim() || isSavingKey}
-                className="px-5 py-2 rounded-xl text-xs font-bold bg-[#10542C] text-white hover:bg-emerald-900 transition shadow-xs cursor-pointer disabled:opacity-50"
-              >
-                {isSavingKey ? 'Đang lưu...' : 'Lưu Khóa API'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
