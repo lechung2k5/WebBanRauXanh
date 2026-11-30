@@ -171,9 +171,19 @@ export const Navbar: React.FC<NavbarProps> = ({
   }, []);
 
   useEffect(() => {
+    // Hysteresis: thu gọn khi cuộn > 120px, chỉ mở lại khi về < 20px.
+    // Tránh vòng lặp "đổi chiều cao header -> đổi vị trí cuộn -> đổi trạng thái" gây giật.
+    let ticking = false;
     const handleScroll = () => {
-      setIsScrolled(window.scrollY > 40);
+      if (ticking) return;
+      ticking = true;
+      window.requestAnimationFrame(() => {
+        const y = window.scrollY;
+        setIsScrolled((prev) => (prev ? y > 20 : y > 120));
+        ticking = false;
+      });
     };
+    handleScroll();
     window.addEventListener('scroll', handleScroll, { passive: true });
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
@@ -222,21 +232,50 @@ export const Navbar: React.FC<NavbarProps> = ({
 
     const timer = setTimeout(async () => {
       try {
-        if (!matched && searchQuery.trim().length >= 2) {
+        const kw = matched || searchQuery.trim();
+        // 1. Ưu tiên tìm kiếm trong Kho Lô Nông Sản thực tế đang OPEN (lô hàng thật từ nhà vườn/HTX)
+        const lotRes = await getProducts({ keyword: kw, size: 5 });
+        const lotProducts = lotRes?.products || [];
+
+        const combined: Product[] = [...lotProducts];
+
+        // 2. Bổ sung thêm kết quả từ Hybrid Search (bảng products) nếu chưa đủ 5 sản phẩm
+        if (!matched && combined.length < 5 && searchQuery.trim().length >= 2) {
           try {
             const hybridRes = await hybridSearchApi(searchQuery.trim(), 5);
-            if (hybridRes && hybridRes.items && hybridRes.items.length > 0) {
-              setNavbarSuggestions(hybridRes.items.map(item => item.product));
-              setIsNavDropdownOpen(true);
-              return;
+            if (hybridRes?.items && hybridRes.items.length > 0) {
+              const relevantItems =
+                combined.length > 0
+                  ? hybridRes.items.filter(
+                      (it) =>
+                        it.matchType === 'KEYWORD_EXACT' ||
+                        it.matchType === 'HYBRID' ||
+                        (it.similarity !== null && it.similarity !== undefined && it.similarity >= 0.45)
+                    )
+                  : hybridRes.items;
+
+              for (const item of relevantItems) {
+                const p = item.product;
+                if (
+                  p &&
+                  !combined.some(
+                    (existing) =>
+                      existing.slug === p.slug ||
+                      existing.name.toLowerCase() === p.name.toLowerCase()
+                  )
+                ) {
+                  combined.push(p);
+                }
+                if (combined.length >= 5) break;
+              }
             }
           } catch {
-            // fallback to getProducts below
+            // ignore hybrid error
           }
         }
-        const res = await getProducts({ keyword: matched || searchQuery.trim(), size: 5 });
-        if (res && res.products && res.products.length > 0) {
-          setNavbarSuggestions(res.products);
+
+        if (combined.length > 0) {
+          setNavbarSuggestions(combined.slice(0, 5));
           setIsNavDropdownOpen(true);
         } else {
           setNavbarSuggestions([]);
@@ -279,9 +318,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       <div className="border-b border-[#EAECE8] bg-white transition-all duration-300">
         <div className="max-w-[1240px] mx-auto px-4">
           <div
-            className={`flex items-center justify-between transition-all duration-300 gap-2 sm:gap-3 lg:gap-4 ${
-              isScrolled ? 'h-16' : 'h-[72px]'
-            }`}
+            className={`flex items-center justify-between gap-2 sm:gap-3 lg:gap-4 h-[72px]`}
           >
             {/* Logo Thương hiệu B2B */}
             <div

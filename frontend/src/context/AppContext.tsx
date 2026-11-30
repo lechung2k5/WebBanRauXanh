@@ -107,6 +107,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [cartItems]);
 
   const addToCart = (product: Product, quantity = 1) => {
+    // Khách vãng lai: yêu cầu đăng nhập trước khi thêm vào giỏ
+    if (!currentUser) {
+      setIsAuthOpen(true);
+      return;
+    }
     window.location.assign('/lo-hang');
   };
 

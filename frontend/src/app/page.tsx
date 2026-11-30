@@ -91,8 +91,7 @@ export default function HomePage() {
   const [selectedProductForDetail, setSelectedProductForDetail] = useState<Product | null>(null);
 
   // User Auth State
-  const { currentUser, setCurrentUser, logout, cartCount } = useApp();
-  const [isAuthOpen, setIsAuthOpen] = useState(false);
+  const { currentUser, setCurrentUser, logout, cartCount, isAuthOpen, setIsAuthOpen } = useApp();
   const [isTrackingOpen, setIsTrackingOpen] = useState(false);
 
   // Load User & Catalog on mount
@@ -170,9 +169,17 @@ export default function HomePage() {
   };
 
   const handleAddToCart = (product: Product, quantity?: number) => {
+    if (!currentUser) {
+      setIsAuthOpen(true);
+      return;
+    }
     router.push('/lo-hang');
   };
   const handleBuyNow = (product: Product, quantity?: number) => {
+    if (!currentUser) {
+      setIsAuthOpen(true);
+      return;
+    }
     router.push('/lo-hang');
   };
 
