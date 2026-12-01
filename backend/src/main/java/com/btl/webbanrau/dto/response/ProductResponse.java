@@ -34,4 +34,7 @@ public class ProductResponse {
     private String categoryName;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
+    private Long harvestLotId;
+    private String lotCode;
+    private String sourceType;
 }

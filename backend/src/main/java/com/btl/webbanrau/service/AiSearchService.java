@@ -4,7 +4,9 @@ import com.btl.webbanrau.dto.response.AiChatResponse;
 import com.btl.webbanrau.dto.response.HybridSearchResponse;
 import com.btl.webbanrau.dto.response.ProductResponse;
 import com.btl.webbanrau.dto.response.SemanticSearchResponse;
+import com.btl.webbanrau.model.HarvestLot;
 import com.btl.webbanrau.model.Product;
+import com.btl.webbanrau.repository.HarvestLotRepository;
 import com.btl.webbanrau.repository.ProductRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -14,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
 @Service
@@ -23,6 +26,7 @@ public class AiSearchService {
 
     private final GeminiService geminiService;
     private final ProductRepository productRepository;
+    private final HarvestLotRepository harvestLotRepository;
     private final ProductService productService;
     private final JdbcTemplate jdbcTemplate;
 
@@ -57,8 +61,49 @@ public class AiSearchService {
             log.warn("Reindex index error: {}", e.getMessage());
         }
 
-        log.info("Đã đồng bộ vector embedding thành công cho {} sản phẩm.", count);
+        List<HarvestLot> lots = harvestLotRepository.findAll();
+        for (HarvestLot lot : lots) {
+            if (syncHarvestLotEmbeddingInternal(lot, canCallGemini)) {
+                count++;
+            }
+        }
+        try {
+            jdbcTemplate.execute("REINDEX INDEX harvest_lots_embedding_hnsw_idx;");
+        } catch (Exception e) {
+            log.warn("Reindex harvest_lots index error: {}", e.getMessage());
+        }
+
+        log.info("Đã đồng bộ vector embedding thành công cho {} bản ghi (products + harvest_lots).", count);
         return count;
+    }
+
+    public void syncHarvestLotEmbeddingAsync(Long lotId) {
+        if (lotId == null) return;
+        CompletableFuture.runAsync(() -> {
+            try {
+                harvestLotRepository.findById(lotId).ifPresent(lot -> {
+                    boolean canCallGemini = geminiService.hasApiKey();
+                    syncHarvestLotEmbeddingInternal(lot, canCallGemini);
+                });
+            } catch (Exception e) {
+                log.warn("Không thể đồng bộ embedding nền cho lô {}: {}", lotId, e.getMessage());
+            }
+        });
+    }
+
+    private boolean syncHarvestLotEmbeddingInternal(HarvestLot lot, boolean canCallGemini) {
+        if (lot == null || lot.getId() == null) return false;
+        String semanticText = buildLotSemanticText(lot);
+        List<Double> vector = canCallGemini
+                ? geminiService.getEmbedding(semanticText)
+                : geminiService.generateMockEmbedding(semanticText);
+        if (vector == null || vector.isEmpty()) return false;
+        jdbcTemplate.update(
+                "UPDATE harvest_lots SET embedding = cast(? as vector) WHERE id = ?",
+                formatVector(vector),
+                lot.getId()
+        );
+        return true;
     }
 
     /**
@@ -75,35 +120,64 @@ public class AiSearchService {
 
         List<Double> queryVector = geminiService.getEmbedding(query.trim());
         String vectorStr = formatVector(queryVector);
+        int fetchSize = Math.max(10, limit * 2);
 
-        String sql = """
+        List<Map<String, Object>> lotRows = jdbcTemplate.queryForList("""
+            SELECT id, 1 - (embedding <=> cast(? as vector)) AS similarity
+            FROM harvest_lots
+            WHERE status = 'OPEN' AND embedding IS NOT NULL
+            ORDER BY embedding <=> cast(? as vector) ASC
+            LIMIT ?
+        """, vectorStr, vectorStr, fetchSize);
+
+        List<Map<String, Object>> prodRows = jdbcTemplate.queryForList("""
             SELECT id, 1 - (embedding <=> cast(? as vector)) AS similarity
             FROM products
             WHERE is_active = true AND embedding IS NOT NULL
             ORDER BY embedding <=> cast(? as vector) ASC
             LIMIT ?
-        """;
+        """, vectorStr, vectorStr, fetchSize);
 
-        List<Map<String, Object>> rows = jdbcTemplate.queryForList(sql, vectorStr, vectorStr, Math.max(1, limit));
-        List<SemanticSearchResponse.SemanticProductItem> items = new ArrayList<>();
+        List<SemanticSearchResponse.SemanticProductItem> candidates = new ArrayList<>();
+        Set<String> seenNames = new HashSet<>();
 
-        for (Map<String, Object> row : rows) {
-            Long productId = ((Number) row.get("id")).longValue();
+        for (Map<String, Object> row : lotRows) {
+            Long lotId = ((Number) row.get("id")).longValue();
             Double similarity = ((Number) row.get("similarity")).doubleValue();
-
-            // Loại bỏ các vector có độ tương đồng quá thấp (< 0.08 là từ khóa rác / không liên quan)
-            if (similarity < 0.08) {
-                continue;
-            }
-
-            productRepository.findById(productId).ifPresent(p -> {
-                ProductResponse pResp = productService.mapToResponse(p);
-                items.add(SemanticSearchResponse.SemanticProductItem.builder()
-                        .product(pResp)
-                        .similarity(Math.round(similarity * 100.0) / 100.0)
+            if (similarity < 0.08) continue;
+            harvestLotRepository.findById(lotId).ifPresent(lot -> {
+                String normName = lot.getProductName() != null ? lot.getProductName().trim().toLowerCase() : "";
+                seenNames.add(normName);
+                candidates.add(SemanticSearchResponse.SemanticProductItem.builder()
+                        .product(mapLotToProductResponse(lot))
+                        .similarity(Math.round((similarity + 0.02) * 100.0) / 100.0)
                         .build());
             });
         }
+
+        for (Map<String, Object> row : prodRows) {
+            Long productId = ((Number) row.get("id")).longValue();
+            Double similarity = ((Number) row.get("similarity")).doubleValue();
+            if (similarity < 0.08) continue;
+            productRepository.findById(productId).ifPresent(p -> {
+                String normName = p.getName() != null ? p.getName().trim().toLowerCase() : "";
+                if (seenNames.add(normName)) {
+                    ProductResponse pResp = productService.mapToResponse(p);
+                    pResp.setSourceType("PRODUCT");
+                    candidates.add(SemanticSearchResponse.SemanticProductItem.builder()
+                            .product(pResp)
+                            .similarity(Math.round(similarity * 100.0) / 100.0)
+                            .build());
+                }
+            });
+        }
+
+        List<SemanticSearchResponse.SemanticProductItem> items = candidates.stream()
+                .sorted((a, b) -> Double.compare(
+                        b.getSimilarity() != null ? b.getSimilarity() : 0.0,
+                        a.getSimilarity() != null ? a.getSimilarity() : 0.0))
+                .limit(Math.max(1, limit))
+                .toList();
 
         return SemanticSearchResponse.builder()
                 .query(query)
@@ -129,8 +203,7 @@ public class AiSearchService {
         String queryLower = cleanQuery.toLowerCase();
         int poolSize = Math.max(30, limit * 3);
 
-        // 1. Luồng 1: SQL Keyword Search (Tên sản phẩm, slug, xuất xứ, danh mục, mô tả)
-        List<Long> sqlRankedIds = new ArrayList<>();
+        List<String> sqlRankedKeys = new ArrayList<>();
         try {
             String expandedTerm = cleanQuery;
             if (queryLower.contains("canh chua")) {
@@ -145,71 +218,108 @@ public class AiSearchService {
                 expandedTerm = "bí đỏ|cà rốt|khoai tây|cải bó xôi|rau ngót|bắp cải";
             }
 
-            String sql = """
-                SELECT id FROM products 
+            String likePattern = "%" + queryLower + "%";
+            List<Map<String, Object>> lotSqlRows = jdbcTemplate.queryForList("""
+                SELECT id FROM harvest_lots
+                WHERE status = 'OPEN' AND (
+                    LOWER(product_name) LIKE ? OR LOWER(coalesce(region, '')) LIKE ?
+                    OR LOWER(coalesce(warehouse_location, '')) LIKE ? OR LOWER(coalesce(farmer_name, '')) LIKE ?
+                    OR LOWER(coalesce(audit_note, '')) LIKE ?
+                    OR (CASE WHEN ? != ? THEN (
+                        LOWER(product_name) ~* ? OR LOWER(coalesce(audit_note, '')) ~* ?
+                    ) ELSE false END)
+                )
+                ORDER BY (
+                    CASE
+                        WHEN LOWER(product_name) = ? THEN 1
+                        WHEN LOWER(product_name) LIKE ? THEN 2
+                        ELSE 3
+                    END
+                ) ASC, id DESC
+                LIMIT ?
+            """,
+                    likePattern, likePattern, likePattern, likePattern, likePattern,
+                    expandedTerm, cleanQuery, expandedTerm.toLowerCase(), expandedTerm.toLowerCase(),
+                    queryLower, queryLower + "%",
+                    poolSize
+            );
+            for (Map<String, Object> row : lotSqlRows) {
+                sqlRankedKeys.add("LOT:" + ((Number) row.get("id")).longValue());
+            }
+
+            List<Map<String, Object>> sqlRows = jdbcTemplate.queryForList("""
+                SELECT id FROM products
                 WHERE is_active = true AND (
-                    LOWER(name) LIKE ? OR LOWER(slug) LIKE ? OR LOWER(origin) LIKE ? 
+                    LOWER(name) LIKE ? OR LOWER(slug) LIKE ? OR LOWER(origin) LIKE ?
                     OR LOWER(brand) LIKE ? OR LOWER(description) LIKE ?
                     OR (CASE WHEN ? != ? THEN (
                         LOWER(name) ~* ? OR LOWER(description) ~* ?
                     ) ELSE false END)
                 )
                 ORDER BY (
-                    CASE 
+                    CASE
                         WHEN LOWER(name) = ? THEN 1
                         WHEN LOWER(name) LIKE ? THEN 2
                         WHEN LOWER(origin) LIKE ? THEN 3
-                        ELSE 4 
+                        ELSE 4
                     END
                 ) ASC, id DESC
                 LIMIT ?
-            """;
-            String likePattern = "%" + queryLower + "%";
-            List<Map<String, Object>> sqlRows = jdbcTemplate.queryForList(
-                    sql,
+            """,
                     likePattern, likePattern, likePattern, likePattern, likePattern,
                     expandedTerm, cleanQuery, expandedTerm.toLowerCase(), expandedTerm.toLowerCase(),
                     queryLower, queryLower + "%", likePattern,
                     poolSize
             );
             for (Map<String, Object> row : sqlRows) {
-                sqlRankedIds.add(((Number) row.get("id")).longValue());
+                sqlRankedKeys.add("PROD:" + ((Number) row.get("id")).longValue());
             }
         } catch (Exception e) {
             log.warn("SQL Keyword search failed in Hybrid Search: {}", e.getMessage());
         }
 
-        // 2. Luồng 2: Vector Semantic Search bằng pgvector
-        List<Long> vectorRankedIds = new ArrayList<>();
-        Map<Long, Double> similarityMap = new HashMap<>();
+        List<String> vectorRankedKeys = new ArrayList<>();
+        Map<String, Double> similarityMap = new HashMap<>();
         try {
             List<Double> queryVector = geminiService.getEmbedding(cleanQuery);
             String vectorStr = formatVector(queryVector);
 
-            String vecSql = """
+            List<Map<String, Object>> lotVecRows = jdbcTemplate.queryForList("""
+                SELECT id, 1 - (embedding <=> cast(? as vector)) AS similarity
+                FROM harvest_lots
+                WHERE status = 'OPEN' AND embedding IS NOT NULL
+                ORDER BY embedding <=> cast(? as vector) ASC
+                LIMIT ?
+            """, vectorStr, vectorStr, poolSize);
+            for (Map<String, Object> row : lotVecRows) {
+                Double sim = ((Number) row.get("similarity")).doubleValue();
+                if (sim >= 0.08) {
+                    String key = "LOT:" + ((Number) row.get("id")).longValue();
+                    vectorRankedKeys.add(key);
+                    similarityMap.put(key, sim);
+                }
+            }
+
+            List<Map<String, Object>> vecRows = jdbcTemplate.queryForList("""
                 SELECT id, 1 - (embedding <=> cast(? as vector)) AS similarity
                 FROM products
                 WHERE is_active = true AND embedding IS NOT NULL
                 ORDER BY embedding <=> cast(? as vector) ASC
                 LIMIT ?
-            """;
-            List<Map<String, Object>> vecRows = jdbcTemplate.queryForList(vecSql, vectorStr, vectorStr, poolSize);
+            """, vectorStr, vectorStr, poolSize);
             for (Map<String, Object> row : vecRows) {
-                Long id = ((Number) row.get("id")).longValue();
                 Double sim = ((Number) row.get("similarity")).doubleValue();
-                // Ngưỡng lọc độ tương đồng: Chỉ nhận kết quả có độ tương đồng ngữ nghĩa >= 0.08
-                // Các từ khóa vô nghĩa, gõ bậy như 'helllo', 'asdfgh' có similarity <= 0.04 sẽ bị loại bỏ hoàn toàn
                 if (sim >= 0.08) {
-                    vectorRankedIds.add(id);
-                    similarityMap.put(id, sim);
+                    String key = "PROD:" + ((Number) row.get("id")).longValue();
+                    vectorRankedKeys.add(key);
+                    similarityMap.put(key, sim);
                 }
             }
         } catch (Exception e) {
             log.warn("Vector search failed in Hybrid Search: {}", e.getMessage());
         }
 
-        // Nếu cả SQL tìm kiếm chính xác và Vector ngữ nghĩa đều không tìm thấy sản phẩm nào đạt chuẩn
-        if (sqlRankedIds.isEmpty() && vectorRankedIds.isEmpty()) {
+        if (sqlRankedKeys.isEmpty() && vectorRankedKeys.isEmpty()) {
             return HybridSearchResponse.builder()
                     .query(cleanQuery)
                     .totalMatches(0)
@@ -218,58 +328,73 @@ public class AiSearchService {
                     .build();
         }
 
-        // 3. Thuật toán Reciprocal Rank Fusion (RRF)
         final double k = 60.0;
-        Map<Long, Double> rrfScores = new HashMap<>();
+        Map<String, Double> rrfScores = new HashMap<>();
 
-        for (int rank = 0; rank < sqlRankedIds.size(); rank++) {
-            Long id = sqlRankedIds.get(rank);
-            rrfScores.put(id, rrfScores.getOrDefault(id, 0.0) + (1.0 / (k + rank + 1)));
+        for (int rank = 0; rank < sqlRankedKeys.size(); rank++) {
+            String key = sqlRankedKeys.get(rank);
+            double bonus = key.startsWith("LOT:") ? 0.002 : 0.0;
+            rrfScores.put(key, rrfScores.getOrDefault(key, 0.0) + (1.0 / (k + rank + 1)) + bonus);
         }
 
-        for (int rank = 0; rank < vectorRankedIds.size(); rank++) {
-            Long id = vectorRankedIds.get(rank);
-            rrfScores.put(id, rrfScores.getOrDefault(id, 0.0) + (1.0 / (k + rank + 1)));
+        for (int rank = 0; rank < vectorRankedKeys.size(); rank++) {
+            String key = vectorRankedKeys.get(rank);
+            double bonus = key.startsWith("LOT:") ? 0.002 : 0.0;
+            rrfScores.put(key, rrfScores.getOrDefault(key, 0.0) + (1.0 / (k + rank + 1)) + bonus);
         }
 
-        List<Map.Entry<Long, Double>> sortedEntries = rrfScores.entrySet().stream()
+        List<Map.Entry<String, Double>> sortedEntries = rrfScores.entrySet().stream()
                 .sorted((a, b) -> Double.compare(b.getValue(), a.getValue()))
-                .limit(limit)
                 .toList();
 
         List<HybridSearchResponse.HybridProductItem> items = new ArrayList<>();
-        for (Map.Entry<Long, Double> entry : sortedEntries) {
-            Long id = entry.getKey();
+        Set<String> seenNames = new HashSet<>();
+        for (Map.Entry<String, Double> entry : sortedEntries) {
+            if (items.size() >= limit) break;
+            String key = entry.getKey();
             Double score = Math.round(entry.getValue() * 10000.0) / 10000.0;
-            Double rawSim = similarityMap.get(id);
+            Double rawSim = similarityMap.get(key);
             final Double finalSim = (rawSim != null) ? (Math.round(rawSim * 100.0) / 100.0) : null;
 
-            boolean inSql = sqlRankedIds.contains(id);
-            boolean inVec = vectorRankedIds.contains(id);
-            String matchType;
-            if (inSql && inVec) {
-                matchType = "HYBRID";
-            } else if (inVec) {
-                matchType = "SEMANTIC_VECTOR";
-            } else {
-                matchType = "KEYWORD_EXACT";
-            }
+            boolean inSql = sqlRankedKeys.contains(key);
+            boolean inVec = vectorRankedKeys.contains(key);
+            String matchType = (inSql && inVec) ? "HYBRID" : (inVec ? "SEMANTIC_VECTOR" : "KEYWORD_EXACT");
 
-            productRepository.findById(id).ifPresent(p -> {
-                ProductResponse pResp = productService.mapToResponse(p);
-                items.add(HybridSearchResponse.HybridProductItem.builder()
-                        .product(pResp)
-                        .rrfScore(score)
-                        .similarity(finalSim)
-                        .matchType(matchType)
-                        .build());
-            });
+            if (key.startsWith("LOT:")) {
+                Long lotId = Long.parseLong(key.substring(4));
+                harvestLotRepository.findById(lotId).ifPresent(lot -> {
+                    String normName = lot.getProductName() != null ? lot.getProductName().trim().toLowerCase() : "";
+                    if (seenNames.add(normName)) {
+                        items.add(HybridSearchResponse.HybridProductItem.builder()
+                                .product(mapLotToProductResponse(lot))
+                                .rrfScore(score)
+                                .similarity(finalSim)
+                                .matchType(matchType)
+                                .build());
+                    }
+                });
+            } else {
+                Long prodId = Long.parseLong(key.substring(5));
+                productRepository.findById(prodId).ifPresent(p -> {
+                    String normName = p.getName() != null ? p.getName().trim().toLowerCase() : "";
+                    if (seenNames.add(normName)) {
+                        ProductResponse pResp = productService.mapToResponse(p);
+                        pResp.setSourceType("PRODUCT");
+                        items.add(HybridSearchResponse.HybridProductItem.builder()
+                                .product(pResp)
+                                .rrfScore(score)
+                                .similarity(finalSim)
+                                .matchType(matchType)
+                                .build());
+                    }
+                });
+            }
         }
 
         return HybridSearchResponse.builder()
                 .query(cleanQuery)
                 .totalMatches(items.size())
-                .searchStrategy("HYBRID_RRF (PostgreSQL SQL + pgvector Cosine + Reciprocal Rank Fusion)")
+                .searchStrategy("HYBRID_RRF (harvest_lots + products · PostgreSQL SQL + pgvector)")
                 .items(items)
                 .build();
     }
@@ -624,6 +749,60 @@ public class AiSearchService {
         sb.append("Quy cách: Lô sỉ (Tấn/Tạ/Kg), Đơn tối thiểu MOQ từ 200kg - 500kg. ");
         sb.append("Giá sỉ tham chiếu: ").append(p.getPrice()).append(" đồng/kg.");
         return sb.toString();
+    }
+
+    private String buildLotSemanticText(HarvestLot lot) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("Nông sản B2B: ").append(lot.getProductName()).append(". ");
+        if (lot.getCategory() != null) {
+            sb.append("Danh mục: ").append(lot.getCategory()).append(". ");
+        }
+        if (lot.getAuditNote() != null && !lot.getAuditNote().isBlank()) {
+            sb.append("Mô tả & Ghi chú kiểm định: ").append(lot.getAuditNote()).append(". ");
+        }
+        if (lot.getRegion() != null || lot.getWarehouseLocation() != null) {
+            sb.append("Vùng trồng & Kho: ")
+                    .append(Objects.toString(lot.getRegion(), ""))
+                    .append(" ")
+                    .append(Objects.toString(lot.getWarehouseLocation(), ""))
+                    .append(". ");
+        }
+        if (lot.getFarmerName() != null) {
+            sb.append("Nhà vườn / HTX: ").append(lot.getFarmerName()).append(". ");
+        }
+        sb.append("Tiêu chuẩn: ").append(Objects.toString(lot.getCertification(), "VietGAP")).append(". ");
+        sb.append("Giá sỉ cơ sở: ").append(lot.getBasePricePerKg()).append(" đồng/kg.");
+        return sb.toString();
+    }
+
+    private ProductResponse mapLotToProductResponse(HarvestLot lot) {
+        int available = lot.getAvailableWeightKg() != null ? lot.getAvailableWeightKg().intValue() : 0;
+        String origin = lot.getRegion() != null && !lot.getRegion().isBlank()
+                ? lot.getRegion()
+                : Objects.toString(lot.getWarehouseLocation(), "Vùng trồng HoNa Fresh");
+        return ProductResponse.builder()
+                .id(lot.getId())
+                .harvestLotId(lot.getId())
+                .lotCode(lot.getLotCode())
+                .sourceType("HARVEST_LOT")
+                .name(lot.getProductName())
+                .slug(lot.getLotCode() != null ? lot.getLotCode().toLowerCase() : "lot-" + lot.getId())
+                .description(lot.getAuditNote())
+                .price(lot.getBasePricePerKg() != null ? lot.getBasePricePerKg() : BigDecimal.ZERO)
+                .originalPrice(lot.getBasePricePerKg() != null ? lot.getBasePricePerKg() : BigDecimal.ZERO)
+                .stockQuantity(available)
+                .unit("kg")
+                .imageUrl(lot.getImageUrl())
+                .origin(origin)
+                .brand(lot.getFarmerName())
+                .categoryId(lot.getCategoryId())
+                .categorySlug(lot.getCategorySlug())
+                .categoryName(lot.getCategory())
+                .isOrganic(lot.getCertification() != null && lot.getCertification().toLowerCase().contains("organic"))
+                .isActive("OPEN".equalsIgnoreCase(lot.getStatus()))
+                .createdAt(lot.getCreatedAt())
+                .updatedAt(lot.getUpdatedAt())
+                .build();
     }
 
     private String formatVector(List<Double> vector) {

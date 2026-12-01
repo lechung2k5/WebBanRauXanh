@@ -33,6 +33,10 @@ public class HarvestLotService {
     private final B2bRealtimeService b2bRealtimeService;
     private final org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    @org.springframework.context.annotation.Lazy
+    private AiSearchService aiSearchService;
+
     @Transactional(readOnly = true)
     public PageResponse<HarvestLotResponse> getLots(
             String keyword,
@@ -145,6 +149,9 @@ public class HarvestLotService {
                 .build();
 
         HarvestLotResponse response = mapToResponse(harvestLotRepository.save(lot));
+        if ("OPEN".equalsIgnoreCase(response.getStatus()) && aiSearchService != null) {
+            aiSearchService.syncHarvestLotEmbeddingAsync(response.getId());
+        }
         b2bRealtimeService.notifyLotUpdated("LOT_CREATED", response);
         return response;
     }
@@ -191,6 +198,9 @@ public class HarvestLotService {
         if (request.getRegion() != null) lot.setRegion(request.getRegion());
 
         HarvestLotResponse response = mapToResponse(harvestLotRepository.save(lot));
+        if ("OPEN".equalsIgnoreCase(response.getStatus()) && aiSearchService != null) {
+            aiSearchService.syncHarvestLotEmbeddingAsync(response.getId());
+        }
         b2bRealtimeService.notifyLotUpdated("LOT_UPDATED", response);
         return response;
     }
@@ -213,6 +223,9 @@ public class HarvestLotService {
 
         log.info("Cập nhật trạng thái Lô {} -> {} (Lý do: {})", lot.getLotCode(), newStatus, request.getRejectionReason());
         HarvestLotResponse response = mapToResponse(harvestLotRepository.save(lot));
+        if ("OPEN".equalsIgnoreCase(newStatus) && aiSearchService != null) {
+            aiSearchService.syncHarvestLotEmbeddingAsync(response.getId());
+        }
         b2bRealtimeService.notifyLotUpdated("LOT_STATUS_CHANGED", response);
         return response;
     }
@@ -248,6 +261,9 @@ public class HarvestLotService {
         }
 
         HarvestLotResponse response = mapToResponse(harvestLotRepository.save(lot));
+        if ("OPEN".equalsIgnoreCase(response.getStatus()) && aiSearchService != null) {
+            aiSearchService.syncHarvestLotEmbeddingAsync(response.getId());
+        }
         b2bRealtimeService.notifyLotUpdated("LOT_UPDATED", response);
         return response;
     }
