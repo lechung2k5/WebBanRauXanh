@@ -77,8 +77,10 @@ export default function AdminUsersPage() {
     return () => clearTimeout(timer);
   }, [searchKw]);
 
-  const fetchUsers = useCallback(async () => {
-    setLoading(true);
+  const fetchUsers = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+    }
     try {
       const res = await getAdminUsersPagedApi({
         page,
@@ -92,12 +94,16 @@ export default function AdminUsersPage() {
       setTotalPages(Math.max(1, res.totalPages || 1));
       setTotalElements(res.totalElements || 0);
     } catch (err) {
-      setFeedback({
-        type: 'error',
-        text: err instanceof Error ? err.message : 'Không thể tải danh sách tài khoản.',
-      });
+      if (!silent) {
+        setFeedback({
+          type: 'error',
+          text: err instanceof Error ? err.message : 'Không thể tải danh sách tài khoản.',
+        });
+      }
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
   }, [page, pageSize, selectedRole, debouncedKw, selectedStatus, selectedKyc]);
 
@@ -110,8 +116,11 @@ export default function AdminUsersPage() {
     setFeedback(null);
     try {
       await toggleUserStatusApi(user.id);
+      setUsers((prev) =>
+        prev.map((u) => (u.id === user.id ? { ...u, enabled: true, lockReason: undefined } : u))
+      );
       setFeedback({ type: 'success', text: `Đã mở khóa tài khoản ${user.fullName || user.username}.` });
-      await fetchUsers();
+      void fetchUsers(true);
     } catch (err) {
       setFeedback({
         type: 'error',
@@ -124,16 +133,20 @@ export default function AdminUsersPage() {
 
   const handleConfirmLock = async (reason: string) => {
     if (!lockTarget) return;
-    setTogglingId(lockTarget.id);
+    const target = lockTarget;
+    setTogglingId(target.id);
     setFeedback(null);
     try {
-      await toggleUserStatusApi(lockTarget.id, reason);
+      await toggleUserStatusApi(target.id, reason);
+      setUsers((prev) =>
+        prev.map((u) => (u.id === target.id ? { ...u, enabled: false, lockReason: reason } : u))
+      );
       setFeedback({
         type: 'success',
-        text: `Đã khóa tài khoản ${lockTarget.fullName || lockTarget.username} và gửi lệnh đăng xuất tức thì qua WebSocket.`,
+        text: `Đã khóa tài khoản ${target.fullName || target.username} và gửi lệnh đăng xuất tức thì qua WebSocket.`,
       });
       setLockTarget(null);
-      await fetchUsers();
+      void fetchUsers(true);
     } catch (err) {
       setFeedback({
         type: 'error',
@@ -158,7 +171,14 @@ export default function AdminUsersPage() {
     setKycProcessingId(user.id);
     setFeedback(null);
     try {
-      await updateAdminUserKycApi(user.id, status, note);
+      const updated = await updateAdminUserKycApi(user.id, status, note);
+      setUsers((prev) =>
+        prev.map((u) =>
+          u.id === user.id
+            ? { ...u, kycStatus: updated.kycStatus || status, kycNote: updated.kycNote ?? note }
+            : u
+        )
+      );
       setFeedback({
         type: 'success',
         text:
@@ -166,7 +186,7 @@ export default function AdminUsersPage() {
             ? `Đã phê duyệt hồ sơ KYC cho ${user.fullName || user.username}.`
             : `Đã từ chối hồ sơ KYC của ${user.fullName || user.username}.`,
       });
-      await fetchUsers();
+      void fetchUsers(true);
     } catch (err) {
       setFeedback({
         type: 'error',
