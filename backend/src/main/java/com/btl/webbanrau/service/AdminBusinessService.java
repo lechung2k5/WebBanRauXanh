@@ -957,6 +957,10 @@ public class AdminBusinessService {
                    c.balance_received, c.balance_ref, c.remaining_amount, c.remaining_payment_status, c.remaining_paid_at,
                    c.platform_fee_rate, c.platform_fee_amount, c.logistics_fee_amount, c.service_vat_rate,
                    c.payout_amount, c.farmer_payout_amount, c.payout_ref, c.settled_at, c.bank_transfer_ref,
+                   c.refund_amount, c.deposit_status,
+                   COALESCE(NULLIF(u_b.bank_name, ''), '') as buyer_bank_name,
+                   COALESCE(NULLIF(u_b.bank_account_no, ''), '') as buyer_bank_account,
+                   COALESCE(NULLIF(u_b.full_name, ''), c.buyer_name, '') as buyer_bank_owner,
                    COALESCE(NULLIF(c.farmer_bank_name, ''), NULLIF(fp.bank_name, ''), NULLIF(u_f.bank_name, ''), '') as farmer_bank_name,
                    COALESCE(NULLIF(c.farmer_bank_account, ''), NULLIF(fp.bank_account, ''), NULLIF(u_f.bank_account_no, ''), '') as farmer_bank_account,
                    COALESCE(NULLIF(c.farmer_bank_owner, ''), NULLIF(fp.bank_account_name, ''), NULLIF(u_f.full_name, ''), '') as farmer_bank_owner,
@@ -968,7 +972,7 @@ public class AdminBusinessService {
             left join users u_f on u_f.id = c.farmer_id
             left join farmer_profiles fp on fp.user_id = c.farmer_id
             left join harvest_lots l on l.id = c.harvest_lot_id or l.id = c.lot_id
-            where c.status not in ('RFQ_SENT', 'CANCELLED')
+            where c.status not in ('RFQ_SENT')
             %s
             order by c.id desc limit 200
             """.formatted(
@@ -1008,7 +1012,24 @@ public class AdminBusinessService {
             String cashflowStatus;
             String cashflowStatusLabel;
             BigDecimal buyerPaid;
-            if ("SETTLED".equals(status)) {
+            BigDecimal refundAmount = r.get("refund_amount") != null ? decimal(r, "refund_amount") : BigDecimal.ZERO;
+            if ("CANCELLED".equals(status)) {
+                platformFee = BigDecimal.ZERO;
+                vatFee = BigDecimal.ZERO;
+                honaRealPocket = BigDecimal.ZERO;
+                payout = BigDecimal.ZERO;
+                buyerPaid = deposit;
+                if (refundAmount.signum() > 0 && r.get("settled_at") == null) {
+                    cashflowStatus = "CANCELLED_REFUND_PENDING";
+                    cashflowStatusLabel = "Đã hủy · Chờ giải ngân hoàn cọc cho Buyer";
+                } else if (refundAmount.signum() > 0) {
+                    cashflowStatus = "CANCELLED_REFUNDED";
+                    cashflowStatusLabel = "Đã hủy · Đã giải ngân hoàn cọc cho Buyer";
+                } else {
+                    cashflowStatus = "CANCELLED_NO_REFUND";
+                    cashflowStatusLabel = "Đã hủy · Không phải hoàn cọc";
+                }
+            } else if ("SETTLED".equals(status)) {
                 cashflowStatus = "SETTLED_COMPLETED";
                 cashflowStatusLabel = "Đã giải ngân hoàn tất cho Nông dân";
                 buyerPaid = deposit.add(balance.signum() > 0 ? balance : totalInvoice.subtract(deposit));
@@ -1039,6 +1060,7 @@ public class AdminBusinessService {
             item.put("farmerPayoutAmount", payout);
             item.put("cashflowStatus", cashflowStatus);
             item.put("cashflowStatusLabel", cashflowStatusLabel);
+            item.put("refundAmount", refundAmount);
 
             ledger.add(item);
         }
@@ -1081,6 +1103,35 @@ public class AdminBusinessService {
         result.put("dailyCashflow", db.queryForList(dailySql));
 
         return result;
+    }
+
+    @Transactional
+    public Map<String, Object> disburseBuyerRefund(long contractId, JsonNode n) {
+        var c = lock("b2b_contracts", contractId);
+        if (!"CANCELLED".equalsIgnoreCase(Objects.toString(c.get("status"), ""))) {
+            bad("Chỉ giải ngân hoàn cọc cho hợp đồng đã hủy");
+        }
+        BigDecimal refundAmount = decimal(c, "refund_amount");
+        if (refundAmount.signum() <= 0) {
+            bad("Hợp đồng này không phát sinh hoàn cọc cho Thương lái");
+        }
+        if (c.get("settled_at") != null) {
+            bad("Khoản hoàn cọc của hợp đồng này đã được giải ngân trước đó");
+        }
+        String ref = n != null && n.hasNonNull("reference") && !n.path("reference").asText("").isBlank()
+                ? n.path("reference").asText().trim()
+                : "REFUND-BUYER-" + contractId + "-" + (System.currentTimeMillis() % 100000);
+        db.update("""
+            update b2b_contracts
+            set settled_at = CURRENT_TIMESTAMP,
+                payout_ref = ?,
+                bank_transfer_ref = ?,
+                deposit_status = 'REFUNDED',
+                updated_at = CURRENT_TIMESTAMP
+            where id = ?
+            """, ref, ref, contractId);
+        audit("REFUND_BUYER_DISBURSED", contractId);
+        return Map.of("contractId", contractId, "refundAmount", refundAmount, "reference", ref);
     }
     public Map<String,Object> settlementQuote(long id) {
         var c = db.queryForMap("select * from b2b_contracts where id=?", id);

@@ -273,7 +273,8 @@ export default function AdminAccountingPage() {
         (statusFilter === 'SETTLED' && item.cashflowStatus === 'SETTLED_COMPLETED') ||
         (statusFilter === 'PAID_100' && item.cashflowStatus === 'BUYER_PAID_100') ||
         (statusFilter === 'WAITING_70' && item.cashflowStatus === 'WAITING_BUYER_70') ||
-        (statusFilter === 'ESCROW_30' && item.cashflowStatus === 'ESCROW_HOLDING_30');
+        (statusFilter === 'ESCROW_30' && item.cashflowStatus === 'ESCROW_HOLDING_30') ||
+        (statusFilter === 'CANCELLED' && String(item.cashflowStatus || '').startsWith('CANCELLED'));
 
       return matchSearch && matchStatus;
     });
@@ -650,6 +651,7 @@ export default function AdminAccountingPage() {
                 <option value="SETTLED">Đã giải ngân hoàn tất cho Nông dân</option>
                 <option value="WAITING_70">Đã giao hàng · Chờ Buyer trả nốt 70%</option>
                 <option value="ESCROW_30">Đang giữ cọc 30% bảo chứng</option>
+                <option value="CANCELLED">Đơn đã hủy & Hoàn cọc</option>
               </select>
             </div>
           </div>
@@ -686,6 +688,9 @@ export default function AdminAccountingPage() {
                     const isSettled = item.cashflowStatus === 'SETTLED_COMPLETED';
                     const isPaid100 = item.cashflowStatus === 'BUYER_PAID_100';
                     const isWaiting70 = item.cashflowStatus === 'WAITING_BUYER_70';
+                    const isCancelRefundPending = item.cashflowStatus === 'CANCELLED_REFUND_PENDING';
+                    const isCancelRefunded = item.cashflowStatus === 'CANCELLED_REFUNDED';
+                    const isCancelNoRefund = item.cashflowStatus === 'CANCELLED_NO_REFUND';
 
                     return (
                       <tr key={item.contract_id} className="hover:bg-slate-50/80 transition-colors">
@@ -752,6 +757,12 @@ export default function AdminAccountingPage() {
                                 ? 'bg-blue-100 text-blue-800 border-blue-300'
                                 : isWaiting70
                                 ? 'bg-indigo-100 text-indigo-800 border-indigo-300'
+                                : isCancelRefundPending
+                                ? 'bg-rose-100 text-rose-800 border-rose-300'
+                                : isCancelRefunded
+                                ? 'bg-teal-100 text-teal-800 border-teal-300'
+                                : isCancelNoRefund
+                                ? 'bg-slate-100 text-slate-700 border-slate-300'
                                 : 'bg-amber-100 text-amber-800 border-amber-300'
                             }`}
                           >
@@ -777,6 +788,32 @@ export default function AdminAccountingPage() {
                               >
                                 <CreditCard className="w-3.5 h-3.5" />
                                 <span>Giải ngân</span>
+                              </button>
+                            )}
+                            {isCancelRefundPending && (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const refundAmt = Number((item as any).refundAmount || (item as any).refund_amount || 0);
+                                  const ref = window.prompt(
+                                    `Xác nhận chuyển khoản hoàn cọc ${refundAmt.toLocaleString('vi-VN')} đ cho Thương lái (${item.buyer_company || item.buyer_name})?\nNhập mã giao dịch ngân hàng:`,
+                                    `REFUND-BUYER-${item.contract_id}`
+                                  );
+                                  if (ref === null) return;
+                                  try {
+                                    await api(`admin/contracts/${item.contract_id}/refund-buyer`, 'POST', { reference: ref });
+                                    setActionMsg(`Đã giải ngân hoàn cọc ${refundAmt.toLocaleString('vi-VN')} đ cho Thương lái (${item.contract_code})!`);
+                                    setTimeout(() => setActionMsg(''), 5000);
+                                    await loadData();
+                                  } catch (err: any) {
+                                    alert(err?.message || 'Không thể giải ngân hoàn cọc');
+                                  }
+                                }}
+                                className="px-2.5 py-1 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-lg transition-colors cursor-pointer flex items-center gap-1 shadow-2xs"
+                                title="Xác nhận giải ngân hoàn tiền cọc về tài khoản Thương lái"
+                              >
+                                <CreditCard className="w-3.5 h-3.5" />
+                                <span>Hoàn cọc Buyer</span>
                               </button>
                             )}
                             <button

@@ -92,6 +92,7 @@ function computeClientStep(rawStatus?: string, depositStatus?: string, rawFulfil
   const fs = String(rawFulfillment || '').trim().toUpperCase();
   const ds = String(depositStatus || '').trim().toUpperCase();
 
+  if (s === 'CANCELLED' || fs === 'CANCELLED') return 1;
   if (s === 'COMPLETED' || s === 'SETTLED' || fs === 'COMPLETED') return 6;
   if (s === 'DELIVERED' || s === 'IN_TRANSIT' || fs === 'DELIVERED' || fs === 'IN_TRANSIT') return 5;
   if (s === 'QC_PASSED' || s === 'READY_OUTBOUND' || s === 'OUTBOUND_DISPATCHED' || s === 'QC_FAILED' || s === 'AT_HUB_QC' || fs === 'HUB_DELIVERED' || fs === 'QC_FAILED' || fs === 'QC_RETURNED_REFUNDED') return 4;
@@ -110,6 +111,7 @@ function computeClientStepName(rawStatus?: string, depositStatus?: string, rawFu
   const fs = String(rawFulfillment || '').trim().toUpperCase();
   const ds = String(depositStatus || '').trim().toUpperCase();
 
+  if (s === 'CANCELLED' || fs === 'CANCELLED') return 'Hợp Đồng Đã Hủy';
   if (s === 'COMPLETED' || fs === 'COMPLETED') return 'Giao Dịch Thành Công · Đã Quyết Toán 100% Tiền Tươi';
   if (s === 'SETTLED') return 'Buyer Đã Ký ePOD và Thanh Toán 70% · Chờ Kế Toán Giải Ngân';
   if (s === 'DELIVERED' || fs === 'DELIVERED') return 'Đã Giao Tới Kho Buyer · Chờ Buyer Nghiệm Thu và Ký ePOD';
@@ -1442,6 +1444,11 @@ export default function FarmerOrderManagementView({
                       <span className="flex items-center gap-1.5 bg-amber-50 text-amber-800 font-bold text-xs px-3.5 py-2.5 rounded-xl border border-amber-200">
                         <Clock className="w-3.5 h-3.5 text-amber-600" />
                         <span>Đang tạm dừng · Chờ BQT xử lý hủy</span>
+                      </span>
+                    ) : String(contract.status || '').toUpperCase() === 'CANCELLED' ? (
+                      <span className="flex items-center gap-1.5 bg-rose-100 text-rose-800 font-bold text-xs px-3.5 py-2.5 rounded-xl border border-rose-300">
+                        <AlertTriangle className="w-3.5 h-3.5 text-rose-700" />
+                        <span>Hợp Đồng Đã Hủy</span>
                       </span>
                     ) : isDepositPaid && (
                       (() => {

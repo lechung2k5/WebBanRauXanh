@@ -32,6 +32,8 @@ public class AdminBusinessController {
     @PreAuthorize("hasAnyRole('ADMIN', 'WAREHOUSE_MANAGER', 'ACCOUNTANT')")
     @PostMapping("/contracts/{id}/settle") public Object settle(@PathVariable long id,@RequestBody JsonNode n){business.transition(id,n);return ApiResponse.success("Đã quyết toán và giải ngân hợp đồng",null);}
     @PreAuthorize("hasAnyRole('ADMIN', 'WAREHOUSE_MANAGER', 'ACCOUNTANT')")
+    @PostMapping("/contracts/{id}/refund-buyer") public Object refundBuyer(@PathVariable long id,@RequestBody(required=false) JsonNode n){return ApiResponse.success("Đã xác nhận giải ngân hoàn cọc cho Thương lái",business.disburseBuyerRefund(id,n));}
+    @PreAuthorize("hasAnyRole('ADMIN', 'WAREHOUSE_MANAGER', 'ACCOUNTANT')")
     @GetMapping("/contracts/{id}/settlement-quote") public Object quote(@PathVariable long id){return ApiResponse.success(business.settlementQuote(id));}
     @PostMapping("/contracts/{id}/resolve-dispute") public Object resolve(@PathVariable long id,@RequestBody JsonNode n){business.resolve(id,n);return ApiResponse.success("Đã xử lý tranh chấp",null);}
     @GetMapping("/claims") public Object claims(){return ApiResponse.success(business.claims());}

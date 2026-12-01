@@ -2453,6 +2453,16 @@ export default function BuyerManagementConsole() {
                               <Clock className="w-3.5 h-3.5 text-amber-600" />
                               <span>Đang tạm dừng · Chờ BQT xử lý hủy</span>
                             </span>
+                          ) : String((c as any).status || '').toUpperCase() === 'CANCELLED' ? (
+                            <span className="px-4 py-2 rounded-xl bg-rose-100 text-rose-800 border border-rose-300 font-bold text-xs flex items-center gap-1.5">
+                              <AlertTriangle className="w-3.5 h-3.5 text-rose-700" />
+                              <span>
+                                Đã Hủy Hợp Đồng
+                                {Number((c as any).refundAmount || (c as any).refund_amount || 0) > 0
+                                  ? ` · Hoàn cọc ${Number((c as any).refundAmount || (c as any).refund_amount).toLocaleString('vi-VN')} đ`
+                                  : ' · Không hoàn cọc'}
+                              </span>
+                            </span>
                           ) : !isPaid ? (
                             <button
                               type="button"
