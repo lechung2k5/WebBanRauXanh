@@ -901,6 +901,18 @@ export const cancelBuyerRfqApi = async (id: number) => {
   return data.result;
 };
 
+export const requestBuyerContractCancelApi = async (contractId: number, reason: string) => {
+  const res = await fetch(`${API_BASE_URL}/buyer/contracts/${contractId}/cancel-request`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ reason }),
+  });
+  const data: ApiResponse<unknown> = await res.json();
+  if (!res.ok) throw new Error(data.message || 'Không thể gửi yêu cầu hủy hợp đồng');
+  return data.result;
+};
+
 export type BuyerAddress = { id: number; name: string; address: string; phone?: string; defaultWarehouse: boolean };
 
 export type BuyerProfile = {

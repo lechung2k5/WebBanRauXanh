@@ -1338,6 +1338,18 @@ export const getFarmerContractsApi = async (): Promise<B2BContract[]> => {
   return result.length > 0 ? result : FALLBACK_CONTRACTS;
 };
 
+export const requestFarmerContractCancelApi = async (contractId: number, reason: string) => {
+  const res = await fetch(`${API_BASE_URL}/farmer/contracts/${contractId}/cancel-request`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({ reason }),
+  });
+  const data: ApiResponse<unknown> = await res.json();
+  if (!res.ok) throw new Error(data.message || 'Không thể gửi yêu cầu hủy hợp đồng');
+  return data.result;
+};
+
 export const getContractQcApi = async (
   contractId: number,
   contractInfo?: B2BContract

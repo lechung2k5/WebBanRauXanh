@@ -139,6 +139,15 @@ public class FarmerController {
         return ResponseEntity.ok(ApiResponse.success(farmerService.updateFulfillmentStatus(id, status.trim())));
     }
 
+    @PostMapping("/contracts/{id}/cancel-request")
+    @Operation(summary = "Nhà vườn gửi yêu cầu hủy hợp đồng qua khiếu nại sự cố")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> requestContractCancel(
+            @PathVariable Long id,
+            @RequestBody Map<String, String> body) {
+        String reason = body != null ? body.get("reason") : null;
+        return ResponseEntity.ok(ApiResponse.success("Đã gửi yêu cầu hủy hợp đồng tới Ban Quản Trị", farmerService.requestContractCancel(id, reason)));
+    }
+
     @GetMapping("/contracts")
     @Operation(summary = "Lấy danh sách hợp đồng B2B và tiến độ cọc 30% Escrow")
     public ResponseEntity<ApiResponse<List<B2bContractResponse>>> getContracts() {

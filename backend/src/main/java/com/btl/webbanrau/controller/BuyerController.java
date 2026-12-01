@@ -145,6 +145,12 @@ public class BuyerController {
         return ApiResponse.success("Đã gửi khiếu nại và tạm khóa quyết toán hợp đồng", buyer.createClaim(request));
     }
 
+    @PostMapping("/contracts/{id}/cancel-request")
+    public ApiResponse<Map<String, Object>> requestContractCancel(@PathVariable Long id, @RequestBody Map<String, String> body) {
+        String reason = body != null ? body.get("reason") : null;
+        return ApiResponse.success("Đã gửi yêu cầu hủy hợp đồng tới Ban Quản Trị", buyer.requestContractCancel(id, reason));
+    }
+
     @GetMapping("/contracts/{id}/reviews")
     public ApiResponse<List<Map<String, Object>>> reviews(@PathVariable Long id) {
         return ApiResponse.success(reviews.list(id, "BUYER"));

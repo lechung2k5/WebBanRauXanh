@@ -724,6 +724,44 @@ public class BuyerWorkflowService {
                 """, id);
     }
 
+    @Transactional
+    public Map<String, Object> requestContractCancel(Long contractId, String reason) {
+        if (reason == null || reason.isBlank()) {
+            throw new AuthException(400, "REASON_REQUIRED", "Vui lòng nhập lý do yêu cầu hủy hợp đồng.");
+        }
+        Map<String, Object> contract = ownedContract(contractId);
+        String status = Objects.toString(contract.get("status"), "").toUpperCase();
+        if (Set.of("CANCELLED", "SETTLED", "COMPLETED").contains(status)) {
+            throw new AuthException(409, "CANCEL_NOT_ALLOWED", "Hợp đồng đã kết thúc hoặc đã hủy trước đó.");
+        }
+        Integer openClaims = db.queryForObject(
+                "select count(*) from spoilage_claims where contract_id=? and status='OPEN'",
+                Integer.class, contractId);
+        if (openClaims != null && openClaims > 0) {
+            throw new AuthException(409, "CLAIM_ALREADY_OPEN", "Hợp đồng đang có yêu cầu hủy hoặc khiếu nại chờ xử lý.");
+        }
+
+        String claimCode = "REQ-BUYER-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+        BigDecimal weight = decimal(contract, "offered_weight_kg");
+        BigDecimal deposit = decimal(contract, "deposit_received");
+        if (deposit.signum() <= 0) {
+            deposit = decimal(contract, "deposit_30_amount");
+        }
+        Long id = db.queryForObject("""
+                insert into spoilage_claims(claim_code, contract_id, damaged_weight_kg, cause, liable_party, compensation_amount, status, claim_type, requested_by_role)
+                values (?, ?, ?, ?, 'BUYER', ?, 'OPEN', 'CANCEL_REQUEST', 'BUYER') returning id
+                """, Long.class, claimCode, contractId, weight, reason.trim(), deposit);
+        Map<String, Object> row = db.queryForMap("""
+                select cl.*, c.contract_code, l.product_name, c.status contract_status
+                from spoilage_claims cl
+                join b2b_contracts c on c.id=cl.contract_id
+                left join harvest_lots l on l.id = COALESCE(c.lot_id, c.harvest_lot_id)
+                where cl.id=?
+                """, id);
+        b2bRealtimeService.notifyContractUpdated("CANCEL_REQUESTED", Objects.toString(contract.get("contract_code"), ""), row);
+        return row;
+    }
+
     @Transactional(readOnly = true)
     public String invoiceHtml(Long contractId) {
         Map<String, Object> c = ownedContract(contractId);

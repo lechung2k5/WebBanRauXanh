@@ -410,6 +410,11 @@ export default function AdminContractsPage() {
   const [dialog, setDialog] = useState<{ title: string; fields: Field[]; submit: (v: Row) => Promise<unknown> } | null>(null);
   const [detail, setDetail] = useState<Row | null>(null);
   const [claimDetail, setClaimDetail] = useState<Row | null>(null);
+  const [resolvingCancelClaim, setResolvingCancelClaim] = useState<Row | null>(null);
+  const [cancelRefundPolicy, setCancelRefundPolicy] = useState<'FORFEIT_0' | 'PARTIAL_20' | 'FULL_100'>('FORFEIT_0');
+  const [cancelResolveRef, setCancelResolveRef] = useState('');
+  const [cancelResolveNote, setCancelResolveNote] = useState('');
+  const [submittingResolveCancel, setSubmittingResolveCancel] = useState(false);
   const [paymentContractModal, setPaymentContractModal] = useState<Row | null>(null);
   const [inspectingContract, setInspectingContract] = useState<Row | null>(null);
   const [showRejectForm, setShowRejectForm] = useState(false);
@@ -1529,26 +1534,43 @@ export default function AdminContractsPage() {
                       <td className="p-3.5 text-right pr-5 whitespace-nowrap">
                         <div className="inline-flex items-center justify-end gap-2">
                           {str(row.status) === 'OPEN' ? (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                openDialog(
-                                  `Phán Quyết Tranh Chấp Hợp Đồng · ${claimCode}`,
-                                  `admin/contracts/${row.contract_id}/resolve-dispute`,
-                                  [
-                                    select('action', 'Hình thức phán quyết', ['DISMISS', 'COMPENSATE', 'REFUND']),
-                                    f('reference', 'Mã quyết định / Giao dịch bồi hoàn ngân hàng'),
-                                    f('note', 'Nội dung chi tiết quyết định xử lý'),
-                                  ],
-                                  'POST',
-                                  { claimId: row.id }
-                                )
-                              }
-                              className="px-3 py-1.5 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-xl transition-all shadow-2xs hover:shadow-xs flex items-center gap-1.5 cursor-pointer"
-                            >
-                              <Scale className="w-3.5 h-3.5" />
-                              <span>Xử lý phán quyết</span>
-                            </button>
+                            (str(row.claim_type) === 'CANCEL_REQUEST' || str(row.claim_code).startsWith('REQ-')) ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const reqBy = str(row.requested_by_role || row.liable_party).toUpperCase();
+                                  setResolvingCancelClaim(row);
+                                  setCancelRefundPolicy(reqBy === 'FARMER' ? 'FULL_100' : 'FORFEIT_0');
+                                  setCancelResolveRef(`REF-CANCEL-${row.id}`);
+                                  setCancelResolveNote('');
+                                }}
+                                className="px-3 py-1.5 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-xl transition-all shadow-2xs hover:shadow-xs flex items-center gap-1.5 cursor-pointer"
+                              >
+                                <Scale className="w-3.5 h-3.5" />
+                                <span>Duyệt hủy hợp đồng</span>
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openDialog(
+                                    `Phán Quyết Tranh Chấp Hợp Đồng · ${claimCode}`,
+                                    `admin/contracts/${row.contract_id}/resolve-dispute`,
+                                    [
+                                      select('action', 'Hình thức phán quyết', ['DISMISS', 'COMPENSATE', 'REFUND']),
+                                      f('reference', 'Mã quyết định / Giao dịch bồi hoàn ngân hàng'),
+                                      f('note', 'Nội dung chi tiết quyết định xử lý'),
+                                    ],
+                                    'POST',
+                                    { claimId: row.id }
+                                  )
+                                }
+                                className="px-3 py-1.5 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-xl transition-all shadow-2xs hover:shadow-xs flex items-center gap-1.5 cursor-pointer"
+                              >
+                                <Scale className="w-3.5 h-3.5" />
+                                <span>Xử lý phán quyết</span>
+                              </button>
+                            )
                           ) : (
                             <button
                               type="button"
@@ -2289,6 +2311,147 @@ export default function AdminContractsPage() {
             await loadData();
           }}
         />
+      )}
+
+      {/* Modal Tiếp Nhận & Duyệt Hủy Hợp Đồng Qua Khiếu Nại Sự Cố */}
+      {resolvingCancelClaim && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-rose-100 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="font-heading font-black text-base text-rose-800 flex items-center gap-2">
+                <Scale className="w-5 h-5 text-rose-600" />
+                <span>Xử Lý Yêu Cầu Hủy · {str(resolvingCancelClaim.contract_code)}</span>
+              </h3>
+              <button type="button" onClick={() => setResolvingCancelClaim(null)} className="text-gray-400 hover:text-gray-700 cursor-pointer">✕</button>
+            </div>
+            <div className="p-3.5 rounded-2xl bg-rose-50/70 border border-rose-100 text-xs space-y-1.5">
+              <div>
+                <span className="text-gray-500">Bên gửi yêu cầu: </span>
+                <strong className="text-rose-800">
+                  {str(resolvingCancelClaim.requested_by_role || resolvingCancelClaim.liable_party).toUpperCase() === 'FARMER'
+                    ? 'Nhà Vườn (Farmer)'
+                    : 'Thương Lái (Buyer)'}
+                </strong>
+              </div>
+              <div>
+                <span className="text-gray-500">Lý do: </span>
+                <span className="text-gray-800 font-medium">{str(resolvingCancelClaim.cause)}</span>
+              </div>
+              <div>
+                <span className="text-gray-500">Tiền cọc ghi nhận: </span>
+                <strong className="text-[#10542C]">{money(resolvingCancelClaim.compensation_amount)} đ</strong>
+              </div>
+            </div>
+
+            {str(resolvingCancelClaim.requested_by_role || resolvingCancelClaim.liable_party).toUpperCase() === 'FARMER' ? (
+              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 font-semibold">
+                Quy tắc hủy từ Nhà vườn: Bắt buộc <strong>hoàn 100% tiền cọc</strong> lại cho Thương lái.
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <label className="block text-xs font-bold text-gray-700">Chính sách xử lý tiền cọc (Yêu cầu từ Buyer):</label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setCancelRefundPolicy('FORFEIT_0')}
+                    className={`p-3 rounded-xl border text-left text-xs font-bold cursor-pointer ${
+                      cancelRefundPolicy === 'FORFEIT_0'
+                        ? 'border-rose-600 bg-rose-50 text-rose-800 ring-1 ring-rose-600'
+                        : 'border-gray-200 text-gray-600 hover:bg-gray-50'
+                    }`}
+                  >
+                    Mất cọc (Hoàn 0%)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCancelRefundPolicy('PARTIAL_20')}
+                    className={`p-3 rounded-xl border text-left text-xs font-bold cursor-pointer ${
+                      cancelRefundPolicy === 'PARTIAL_20'
+                        ? 'border-amber-600 bg-amber-50 text-amber-800 ring-1 ring-amber-600'
+                        : 'border-gray-200 text-gray-600 hover:bg-gray-50'
+                    }`}
+                  >
+                    Hoàn cọc 20%
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-2.5">
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1">Mã quyết định / tham chiếu</label>
+                <input
+                  type="text"
+                  value={cancelResolveRef}
+                  onChange={(e) => setCancelResolveRef(e.target.value)}
+                  className="w-full rounded-xl border border-gray-200 px-3 py-2 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1">Ghi chú quyết định *</label>
+                <textarea
+                  rows={2}
+                  value={cancelResolveNote}
+                  onChange={(e) => setCancelResolveNote(e.target.value)}
+                  placeholder="Nhập lý do duyệt hủy hoặc từ chối..."
+                  className="w-full rounded-xl border border-gray-200 px-3 py-2 text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-2 justify-end pt-1">
+              <button
+                type="button"
+                disabled={submittingResolveCancel}
+                onClick={async () => {
+                  setSubmittingResolveCancel(true);
+                  try {
+                    await api(`admin/contracts/${resolvingCancelClaim.contract_id}/resolve-dispute`, 'POST', {
+                      claimId: resolvingCancelClaim.id,
+                      action: 'DISMISS',
+                      reference: cancelResolveRef.trim() || `DISMISS-${resolvingCancelClaim.id}`,
+                      note: cancelResolveNote.trim() || 'Từ chối yêu cầu hủy hợp đồng',
+                    });
+                    setResolvingCancelClaim(null);
+                    await loadData();
+                  } catch (err: any) {
+                    alert(err?.message || 'Lỗi xử lý');
+                  } finally {
+                    setSubmittingResolveCancel(false);
+                  }
+                }}
+                className="px-4 py-2 rounded-xl border border-gray-200 text-xs font-bold text-gray-700 hover:bg-gray-50 cursor-pointer"
+              >
+                Từ chối hủy
+              </button>
+              <button
+                type="button"
+                disabled={submittingResolveCancel}
+                onClick={async () => {
+                  setSubmittingResolveCancel(true);
+                  try {
+                    await api(`admin/contracts/${resolvingCancelClaim.contract_id}/resolve-dispute`, 'POST', {
+                      claimId: resolvingCancelClaim.id,
+                      action: 'APPROVE_CANCEL',
+                      refundPolicy: cancelRefundPolicy,
+                      reference: cancelResolveRef.trim() || `CANCEL-${resolvingCancelClaim.id}`,
+                      note: cancelResolveNote.trim() || 'Chấp thuận hủy hợp đồng qua khiếu nại sự cố',
+                    });
+                    setResolvingCancelClaim(null);
+                    await loadData();
+                  } catch (err: any) {
+                    alert(err?.message || 'Không thể hủy hợp đồng');
+                  } finally {
+                    setSubmittingResolveCancel(false);
+                  }
+                }}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold cursor-pointer"
+              >
+                {submittingResolveCancel ? 'Đang xử lý...' : 'Xác Nhận Hủy Hợp Đồng'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Modal Quét Mã VietQR SePay Thu Cọc Hợp Đồng B2B */}

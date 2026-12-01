@@ -816,7 +816,62 @@ public class AdminBusinessService {
             db.update("update harvest_lots set available_weight_kg=available_weight_kg+?,status='LOCKED' where id=?",c.get("offered_weight_kg"),c.get("lot_id"));
             db.update("update shipments set status='CANCELLED' where contract_id=?",contractId);
             db.update("update spoilage_claims set status='REFUNDED',resolution_note=?,resolution_ref=? where id=?",note,reference,claim.get("id"));
-        } else bad("Chọn DISMISS, COMPENSATE hoặc REFUND");
+        } else if(action.equals("APPROVE_CANCEL")) {
+            if(Set.of("CANCELLED","SETTLED","COMPLETED").contains(Objects.toString(c.get("status"),"").toUpperCase())) {
+                bad("Hợp đồng đã kết thúc hoặc đã hủy trước đó");
+            }
+            String requestedBy = Objects.toString(claim.get("requested_by_role"), Objects.toString(claim.get("liable_party"), "BUYER")).toUpperCase();
+            String ds = Objects.toString(c.get("deposit_status"), "").toUpperCase();
+            BigDecimal depositPaid = decimal(c, "deposit_received");
+            if (depositPaid.signum() <= 0 && Set.of("DEPOSIT_PAID", "PAID").contains(ds)) {
+                depositPaid = decimal(c, "deposit_30_amount");
+                if (depositPaid.signum() <= 0) depositPaid = decimal(c, "deposit_amount");
+            }
+            String requestedPolicy = n.path("refundPolicy").asText("FORFEIT_0").toUpperCase();
+            String appliedPolicy;
+            BigDecimal refundAmount;
+            if ("FARMER".equals(requestedBy)) {
+                appliedPolicy = "FULL_100";
+                refundAmount = depositPaid;
+            } else {
+                if ("PARTIAL_20".equals(requestedPolicy)) {
+                    appliedPolicy = "PARTIAL_20";
+                    refundAmount = money(depositPaid.multiply(new BigDecimal("0.20")));
+                } else {
+                    appliedPolicy = "FORFEIT_0";
+                    refundAmount = BigDecimal.ZERO;
+                }
+            }
+            if (refundAmount.signum() > 0) {
+                journal(contractId, "REFUND", reference, List.of(line("3388", refundAmount, true), line("112", refundAmount, false)));
+            }
+            String newDepositStatus = depositPaid.signum() <= 0
+                    ? "CANCELLED"
+                    : (refundAmount.compareTo(depositPaid) >= 0 ? "REFUNDED" : (refundAmount.signum() > 0 ? "PARTIAL_REFUNDED" : "FORFEITED"));
+            String cancelNote = (note != null && !note.isBlank() ? note : "Hủy hợp đồng qua yêu cầu sự cố") + " [" + appliedPolicy + "]";
+            db.update("""
+                update b2b_contracts
+                set status='CANCELLED', fulfillment_status='CANCELLED', deposit_status=?, refund_amount=?,
+                    packaging_approved=false, pickup_truck_plate=null, delivery_notes=?, updated_at=CURRENT_TIMESTAMP
+                where id=?
+                """, newDepositStatus, refundAmount, cancelNote, contractId);
+            Long lotId = asLong(c, "lot_id");
+            if (lotId == null) lotId = asLong(c, "harvest_lot_id");
+            BigDecimal restoreQty = decimal(c, "offered_weight_kg");
+            if (lotId != null && restoreQty.signum() > 0) {
+                db.update("update harvest_lots set available_weight_kg=coalesce(available_weight_kg,0)+?, remaining_quantity=coalesce(remaining_quantity,0)+? where id=?",
+                        restoreQty, restoreQty.doubleValue(), lotId);
+            }
+            db.update("update shipments set status='CANCELLED' where contract_id=?", contractId);
+            db.update("update pickup_trip_stops set status='CANCELLED' where contract_id=? and status not in ('LOADED','COMPLETED')", contractId);
+            db.update("update outbound_delivery_stops set status='CANCELLED' where contract_id=? and status not in ('DELIVERED','COMPLETED')", contractId);
+            String claimStatus = refundAmount.signum() > 0 ? "REFUNDED" : "FORFEITED";
+            db.update("update spoilage_claims set status=?, refund_policy=?, resolution_note=?, resolution_ref=? where id=?",
+                    claimStatus, appliedPolicy, cancelNote, reference, claim.get("id"));
+            var updated = lock("b2b_contracts", contractId);
+            notifyContractParties(updated, "CONTRACT_CANCELLED");
+            b2bRealtimeService.notifyContractUpdated("CONTRACT_CANCELLED", Objects.toString(updated.get("contract_code"), ""), updated);
+        } else bad("Chọn DISMISS, COMPENSATE, REFUND hoặc APPROVE_CANCEL");
         audit("RESOLVE_"+action,contractId);
     }
     @Transactional public void updateSettings(JsonNode n) {

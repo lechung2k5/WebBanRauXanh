@@ -566,6 +566,45 @@ public class FarmerService {
     }
 
     @Transactional
+    public Map<String, Object> requestContractCancel(Long contractId, String reason) {
+        if (reason == null || reason.isBlank()) {
+            throw new IllegalArgumentException("Vui lòng nhập lý do yêu cầu hủy hợp đồng.");
+        }
+        User farmer = getCurrentFarmer();
+        B2bContract contract = b2bContractRepository.findById(contractId)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy hợp đồng."));
+        if (contract.getFarmer() == null || !contract.getFarmer().getId().equals(farmer.getId())) {
+            throw new org.springframework.security.access.AccessDeniedException("Bạn không có quyền thao tác hợp đồng này.");
+        }
+        String status = contract.getStatus() != null ? contract.getStatus().toUpperCase() : "";
+        if (java.util.Set.of("CANCELLED", "SETTLED", "COMPLETED").contains(status)) {
+            throw new IllegalStateException("Hợp đồng đã kết thúc hoặc đã hủy trước đó.");
+        }
+        Integer openClaims = jdbcTemplate.queryForObject(
+                "select count(*) from spoilage_claims where contract_id=? and status='OPEN'",
+                Integer.class, contractId);
+        if (openClaims != null && openClaims > 0) {
+            throw new IllegalStateException("Hợp đồng đang có yêu cầu hủy hoặc khiếu nại chờ xử lý.");
+        }
+        String claimCode = "REQ-FARMER-" + java.util.UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+        BigDecimal weight = contract.getOfferedWeightKg() != null ? contract.getOfferedWeightKg() : BigDecimal.ZERO;
+        BigDecimal deposit = contract.getDepositAmount() != null ? contract.getDepositAmount() : BigDecimal.ZERO;
+        Long id = jdbcTemplate.queryForObject("""
+                insert into spoilage_claims(claim_code, contract_id, damaged_weight_kg, cause, liable_party, compensation_amount, status, claim_type, requested_by_role)
+                values (?, ?, ?, ?, 'FARMER', ?, 'OPEN', 'CANCEL_REQUEST', 'FARMER') returning id
+                """, Long.class, claimCode, contractId, weight, reason.trim(), deposit);
+        Map<String, Object> row = jdbcTemplate.queryForMap("""
+                select cl.*, c.contract_code, l.product_name, c.status contract_status
+                from spoilage_claims cl
+                join b2b_contracts c on c.id=cl.contract_id
+                left join harvest_lots l on l.id = COALESCE(c.lot_id, c.harvest_lot_id)
+                where cl.id=?
+                """, id);
+        b2bRealtimeService.notifyContractUpdated("CANCEL_REQUESTED", contract.getContractCode(), row);
+        return row;
+    }
+
+    @Transactional
     public B2bContractResponse updateFulfillmentStatus(Long contractId, String status) {
         User farmer = getCurrentFarmer();
         B2bContract contract = b2bContractRepository.findById(contractId)
