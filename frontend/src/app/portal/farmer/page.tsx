@@ -464,6 +464,7 @@ function FarmerPortalContent() {
   const [lotImageTab, setLotImageTab] = useState<'url' | 'upload'>('url');
   const [aiTempAdvice, setAiTempAdvice] = useState<ColdChainRecommendation | null>(null);
   const [lotFormErrors, setLotFormErrors] = useState<Record<string, string>>({});
+  const [isSubmittingLot, setIsSubmittingLot] = useState(false);
 
   const handleLotProductNameChange = (val: string) => {
     const advice = predictColdChainTemp(val);
@@ -1254,6 +1255,7 @@ function FarmerPortalContent() {
   // Handle Create Lot
   const handleCreateLot = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingLot) return;
     
     // Ràng buộc & Validation chặt chẽ cho Lô Vụ Mùa
     const activePuc = profile?.pucCode || profileForm.pucCode || 'VN-LDO-PUC-0849';
@@ -1289,6 +1291,7 @@ function FarmerPortalContent() {
       return;
     }
     setLotFormErrors({});
+    setIsSubmittingLot(true);
 
     try {
       const minTemp = Number(newLot.minTemp);
@@ -1393,6 +1396,8 @@ function FarmerPortalContent() {
       setActiveTab('lots');
     } catch (err: unknown) {
       alert(err instanceof Error ? err.message : 'Lỗi khi tạo lô hàng');
+    } finally {
+      setIsSubmittingLot(false);
     }
   };
 
@@ -4552,10 +4557,17 @@ function FarmerPortalContent() {
                   </button>
                   <button
                     type="submit"
-                    className="px-5 py-2 bg-[#10542C] hover:bg-emerald-800 text-white font-bold rounded-xl shadow-xs transition flex items-center gap-1.5 cursor-pointer"
+                    disabled={isSubmittingLot}
+                    className="px-5 py-2 bg-[#10542C] hover:bg-emerald-800 disabled:opacity-60 disabled:cursor-not-allowed text-white font-bold rounded-xl shadow-xs transition flex items-center gap-1.5 cursor-pointer"
                   >
                     <CheckCircle2 className="w-4 h-4" />
-                    <span>{editingLotId ? 'Lưu Thay Đổi Lô Hàng' : 'Gửi Duyệt & Mở Bán Sỉ B2B'}</span>
+                    <span>
+                      {isSubmittingLot
+                        ? 'Đang gửi...'
+                        : editingLotId
+                          ? 'Lưu Thay Đổi Lô Hàng'
+                          : 'Gửi Duyệt & Mở Bán Sỉ B2B'}
+                    </span>
                   </button>
                 </div>
               </div>
