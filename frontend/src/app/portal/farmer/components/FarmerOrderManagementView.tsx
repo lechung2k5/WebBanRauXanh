@@ -39,7 +39,7 @@ import {
   farmerVerifyHarvest,
   replaceSyncContracts,
 } from '@/services/b2bSyncService';
-import { getFarmerContractsFromServer, startFarmerHarvest } from '@/services/farmerApi';
+import { getFarmerContractsFromServer, startFarmerHarvest, requestFarmerContractCancelApi } from '@/services/farmerApi';
 import { api } from '@/services/auth';
 import { HarvestPackagingModal } from '@/components/farmer/HarvestPackagingModal';
 import B2bContractViewModal, { B2bContractModalData } from '@/components/common/B2bContractViewModal';
@@ -149,6 +149,9 @@ export default function FarmerOrderManagementView({
   const [submittingVerification, setSubmittingVerification] = useState<boolean>(false);
   const [liveTrackingContract, setLiveTrackingContract] = useState<any | null>(null);
   const [qcDetailContract, setQcDetailContract] = useState<any | null>(null);
+  const [cancelModalContract, setCancelModalContract] = useState<any | null>(null);
+  const [cancelReason, setCancelReason] = useState('');
+  const [submittingCancel, setSubmittingCancel] = useState(false);
 
   const openPrintQcReportA4 = (c: any) => {
     const win = window.open('', '_blank', 'width=900,height=780');
@@ -1559,6 +1562,20 @@ export default function FarmerOrderManagementView({
                       <span>Xem Hợp Đồng B2B</span>
                     </button>
 
+                    {!['CANCELLED', 'SETTLED', 'COMPLETED'].includes(String(contract.status || '').toUpperCase()) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCancelModalContract(contract);
+                          setCancelReason('');
+                        }}
+                        className="flex items-center gap-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs px-3.5 py-2.5 rounded-xl transition border border-rose-200 cursor-pointer"
+                      >
+                        <AlertTriangle className="w-3.5 h-3.5 text-rose-600" />
+                        <span>Yêu cầu hủy hợp đồng</span>
+                      </button>
+                    )}
+
                     {/* Nút Xem Biên Bản Kiểm Định QC & Theo dõi GPS ngay trên thẻ hợp đồng */}
                     {(contract.qcStatus === 'QC_PASSED' ||
                       contract.status === 'QC_PASSED' ||
@@ -2163,6 +2180,63 @@ export default function FarmerOrderManagementView({
           </div>
         );
       })()}
+      {cancelModalContract && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-rose-100 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="font-heading font-black text-base text-rose-800 flex items-center gap-2">
+                <AlertTriangle className="w-5 h-5 text-rose-600" />
+                <span>Yêu Cầu Hủy Hợp Đồng {cancelModalContract.contractCode}</span>
+              </h3>
+              <button type="button" onClick={() => setCancelModalContract(null)} className="text-gray-400 hover:text-gray-700 cursor-pointer">✕</button>
+            </div>
+            <p className="text-xs text-gray-600 leading-relaxed">
+              Yêu cầu hủy hợp đồng từ phía Nhà vườn sẽ được gửi qua <strong>Khiếu nại sự cố</strong> để Admin / Quản lý kho tiếp nhận xử lý và <strong>hoàn 100% tiền cọc</strong> lại cho Thương lái.
+            </p>
+            <div>
+              <label className="block text-xs font-bold text-gray-700 mb-1.5">Lý do yêu cầu hủy hợp đồng *</label>
+              <textarea
+                rows={3}
+                value={cancelReason}
+                onChange={(e) => setCancelReason(e.target.value)}
+                placeholder="Nhập rõ lý do / sự cố tại vườn..."
+                className="w-full rounded-xl border border-gray-200 px-3.5 py-2.5 text-xs focus:outline-none focus:border-rose-500"
+              />
+            </div>
+            <div className="flex gap-2 justify-end pt-1">
+              <button
+                type="button"
+                onClick={() => setCancelModalContract(null)}
+                className="px-4 py-2 rounded-xl border border-gray-200 text-xs font-bold text-gray-600 hover:bg-gray-50 cursor-pointer"
+              >
+                Đóng
+              </button>
+              <button
+                type="button"
+                disabled={submittingCancel || !cancelReason.trim()}
+                onClick={async () => {
+                  setSubmittingCancel(true);
+                  try {
+                    await requestFarmerContractCancelApi(Number(cancelModalContract.id), cancelReason.trim());
+                    setCancelModalContract(null);
+                    if (typeof window !== 'undefined') {
+                      window.dispatchEvent(new CustomEvent('b2b_sync_event', { detail: { type: 'CANCEL_REQUESTED' } }));
+                    }
+                    alert(`Đã gửi yêu cầu hủy hợp đồng ${cancelModalContract.contractCode} tới Ban Quản Trị.`);
+                  } catch (err: any) {
+                    alert(err?.message || 'Không thể gửi yêu cầu hủy hợp đồng.');
+                  } finally {
+                    setSubmittingCancel(false);
+                  }
+                }}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold cursor-pointer"
+              >
+                {submittingCancel ? 'Đang gửi...' : 'Gửi Yêu Cầu Hủy'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
