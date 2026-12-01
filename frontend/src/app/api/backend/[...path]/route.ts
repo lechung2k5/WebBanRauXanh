@@ -72,15 +72,28 @@ async function handle(request: NextRequest, context: { params: Promise<{ path: s
     const publicAuth = (route.startsWith('auth/') && !['auth/me', 'auth/profile', 'auth/logout-all', 'auth/google-link'].includes(route)) || route === 'uploads/images';
     if (!access && refresh && !publicAuth) { session = await rotate(refresh); access = session?.accessToken; }
     const url = `${BACKEND}/${path.map(encodeURIComponent).join('/')}${request.nextUrl.search}`;
-    const upstreamHeaders: Record<string, string> = { ...(access ? { Authorization: `Bearer ${access}` } : {}) };
-    if (isMultipart) {
-      upstreamHeaders['Content-Type'] = contentType;
-    } else {
-      upstreamHeaders['Content-Type'] = 'application/json';
+    const baseHeaders: Record<string, string> = {
+      'Content-Type': isMultipart ? contentType : 'application/json',
+    };
+    const upstream = (token?: string) =>
+      fetch(url, {
+        method: request.method,
+        headers: {
+          ...baseHeaders,
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body,
+        cache: 'no-store',
+        signal: AbortSignal.timeout(route.endsWith('iot/events') ? 65000 : 30000),
+      });
+    let result = await upstream(access);
+    if (result.status === 401 && refresh && !publicAuth && !session) {
+      session = await rotate(refresh);
+      if (session) {
+        access = session.accessToken;
+        result = await upstream(access);
+      }
     }
-    const upstream = () => fetch(url, { method: request.method, headers: upstreamHeaders, body, cache: 'no-store', signal: AbortSignal.timeout(route.endsWith('iot/events') ? 65000 : 30000) });
-    let result = await upstream();
-    if (result.status === 401 && refresh && !publicAuth && !session) { session = await rotate(refresh); if (session) { access = session.accessToken; result = await upstream(); } }
     if (result.ok && result.headers.get('content-type')?.includes('text/event-stream')) {
       const response = new NextResponse(result.body, { headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' } });
       if (session) sessionCookies(response, session); return response;
@@ -94,7 +107,7 @@ async function handle(request: NextRequest, context: { params: Promise<{ path: s
     const response = NextResponse.json(data, { status: result.status, headers: { 'Cache-Control': 'no-store' } });
     // Capture token values before stripping the payload (session may reference data.result).
     if (session?.accessToken) sessionCookies(response, session);
-    if (route === 'auth/logout' || route === 'auth/logout-all' || (result.status === 401 && !publicAuth)) clear(response);
+    if (route === 'auth/logout' || route === 'auth/logout-all' || (result.status === 401 && !publicAuth && !session)) clear(response);
     return response;
   } catch {
     return NextResponse.json({ code: 503, message: 'Không kết nối được máy chủ. Vui lòng thử lại.' }, { status: 503, headers: { 'Cache-Control': 'no-store' } });
