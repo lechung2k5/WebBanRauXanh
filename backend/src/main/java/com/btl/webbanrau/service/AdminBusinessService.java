@@ -859,8 +859,8 @@ public class AdminBusinessService {
             if (lotId == null) lotId = asLong(c, "harvest_lot_id");
             BigDecimal restoreQty = decimal(c, "offered_weight_kg");
             if (lotId != null && restoreQty.signum() > 0) {
-                db.update("update harvest_lots set available_weight_kg=coalesce(available_weight_kg,0)+?, remaining_quantity=coalesce(remaining_quantity,0)+? where id=?",
-                        restoreQty, restoreQty.doubleValue(), lotId);
+                db.update("update harvest_lots set available_weight_kg=coalesce(available_weight_kg,0)+? where id=?",
+                        restoreQty, lotId);
             }
             db.update("update shipments set status='CANCELLED' where contract_id=?", contractId);
             db.update("update pickup_trip_stops set status='CANCELLED' where contract_id=? and status not in ('LOADED','COMPLETED')", contractId);
