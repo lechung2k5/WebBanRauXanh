@@ -223,8 +223,8 @@ function AdminInboundDispatchContent() {
   };
 
   // Nạp toàn bộ dữ liệu của Hub
-  const loadHubData = useCallback(async (hubId: number) => {
-    setIsLoading(true);
+  const loadHubData = useCallback(async (hubId: number, silent = false) => {
+    if (!silent) setIsLoading(true);
     try {
       // 1. Tải danh sách Hubs
       try {
@@ -258,9 +258,17 @@ function AdminInboundDispatchContent() {
   }, []);
 
   const selectedHubIdRef = React.useRef(selectedHubId);
+  const refreshTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     selectedHubIdRef.current = selectedHubId;
   }, [selectedHubId]);
+
+  const scheduleSilentReload = useCallback(() => {
+    if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
+    refreshTimerRef.current = setTimeout(() => {
+      void loadHubData(selectedHubIdRef.current, true);
+    }, 250);
+  }, [loadHubData]);
 
   // Lắng nghe thay đổi Hub
   useEffect(() => {
@@ -270,7 +278,7 @@ function AdminInboundDispatchContent() {
   // Đăng ký WebSocket thời gian thực (Contracts & Dispatch events) và kênh Broadcast nội bộ
   useEffect(() => {
     const unsubContracts = b2bWebSocket.subscribeContracts(() => {
-      void loadHubData(selectedHubIdRef.current);
+      scheduleSilentReload();
     });
 
     const unsubDispatch = b2bWebSocket.subscribeDispatch((payload) => {
@@ -285,19 +293,20 @@ function AdminInboundDispatchContent() {
           return prevTrips;
         });
       }
-      void loadHubData(selectedHubIdRef.current);
+      scheduleSilentReload();
     });
 
     const unsubSync = subscribeB2bSyncEvents(() => {
-      void loadHubData(selectedHubIdRef.current);
+      scheduleSilentReload();
     });
 
     return () => {
+      if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
       unsubContracts();
       unsubDispatch();
       unsubSync();
     };
-  }, [loadHubData]);
+  }, [scheduleSilentReload]);
 
   // Highlight hợp đồng nếu truyền từ Admin Contracts
   useEffect(() => {

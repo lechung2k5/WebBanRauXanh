@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { api } from '@/services/auth';
 import {
   Handshake,
@@ -399,7 +399,9 @@ const parsePickupDetails = (rawStr: unknown) => {
 
 export default function AdminContractsPage() {
   const pathname = usePathname();
+  const router = useRouter();
   const basePath = pathname?.startsWith('/manager') ? '/manager' : '/admin';
+  const [approvingPackaging, setApprovingPackaging] = useState(false);
   const [contracts, setContracts] = useState<Row[]>([]);
   const [claims, setClaims] = useState<Row[]>([]);
   const [stats, setStats] = useState<Row>({});
@@ -2154,27 +2156,37 @@ export default function AdminContractsPage() {
                   </button>
                 )}
 
-                <Link
-                  href={`${basePath}/inbound-dispatch?contractCode=${inspectingContract.contract_code}`}
+                <button
+                  type="button"
+                  disabled={approvingPackaging}
                   onClick={async () => {
+                    if (approvingPackaging || !inspectingContract) return;
                     const target = inspectingContract;
-                    if (target.id) {
-                      await api(`admin/contracts/${target.id}/approve-packaging`, 'POST').catch(() => {});
+                    setApprovingPackaging(true);
+                    try {
+                      if (target.id) {
+                        await api(`admin/contracts/${target.id}/approve-packaging`, 'POST');
+                      }
+                      adminApprovePackaging(String(target.contract_code || target.id || ''), target);
+                      b2bWebSocket.publish('/topic/contracts', {
+                        action: 'PACKAGING_APPROVED',
+                        contractCode: String(target.contract_code),
+                        status: 'PACKAGING_APPROVED',
+                        packagingApproved: true,
+                      });
+                      setInspectingContract(null);
+                      router.push(`${basePath}/inbound-dispatch?contractCode=${target.contract_code}`);
+                    } catch (err: any) {
+                      alert(err?.message || 'Không thể duyệt đóng gói, vui lòng thử lại!');
+                    } finally {
+                      setApprovingPackaging(false);
                     }
-                    adminApprovePackaging(String(target.contract_code || target.id || ''), target);
-                    b2bWebSocket.publish('/topic/contracts', {
-                      action: 'PACKAGING_APPROVED',
-                      contractCode: String(target.contract_code),
-                      status: 'PACKAGING_APPROVED',
-                      packagingApproved: true,
-                    });
-                    setInspectingContract(null);
                   }}
-                  className="px-5 py-2.5 rounded-xl bg-[#10542C] hover:bg-[#0C3E20] text-white text-xs font-bold transition shadow-xs flex items-center gap-2 cursor-pointer active:scale-98"
+                  className="px-5 py-2.5 rounded-xl bg-[#10542C] hover:bg-[#0C3E20] disabled:opacity-60 text-white text-xs font-bold transition shadow-xs flex items-center gap-2 cursor-pointer active:scale-98"
                 >
-                  <Route className="w-4 h-4 text-white" />
-                  <span>Xác Nhận Đạt Chuẩn & Mở Bảng Điều Phối Thu Gom</span>
-                </Link>
+                  {approvingPackaging ? <Loader2 className="w-4 h-4 animate-spin text-white" /> : <Route className="w-4 h-4 text-white" />}
+                  <span>{approvingPackaging ? 'Đang duyệt đóng gói...' : 'Xác Nhận Đạt Chuẩn & Mở Bảng Điều Phối Thu Gom'}</span>
+                </button>
               </div>
             </div>
           </div>
