@@ -415,6 +415,25 @@ export default function AdminContractsPage() {
   const [cancelResolveRef, setCancelResolveRef] = useState('');
   const [cancelResolveNote, setCancelResolveNote] = useState('');
   const [submittingResolveCancel, setSubmittingResolveCancel] = useState(false);
+  const [isCreateClaimOpen, setIsCreateClaimOpen] = useState(false);
+  const [claimContractId, setClaimContractId] = useState<string>('');
+  const [claimDamagedWeight, setClaimDamagedWeight] = useState<string>('');
+  const [claimCause, setClaimCause] = useState<string>('');
+  const [claimLiableParty, setClaimLiableParty] = useState<'PLATFORM' | 'FARMER'>('PLATFORM');
+  const [submittingCreateClaim, setSubmittingCreateClaim] = useState(false);
+
+  const openCreateClaimModal = () => {
+    const eligible = contracts.filter(
+      (c) => !['CANCELLED', 'SETTLED', 'COMPLETED', 'RFQ_SENT'].includes(str(c.status).toUpperCase())
+    );
+    const first = eligible[0] || contracts[0];
+    setClaimContractId(first ? String(first.id) : '');
+    const defaultWeight = first ? Math.max(1, Math.round(Number(first.offered_weight_kg || 100) * 0.1)) : 10;
+    setClaimDamagedWeight(String(defaultWeight));
+    setClaimCause('');
+    setClaimLiableParty('PLATFORM');
+    setIsCreateClaimOpen(true);
+  };
   const [paymentContractModal, setPaymentContractModal] = useState<Row | null>(null);
   const [inspectingContract, setInspectingContract] = useState<Row | null>(null);
   const [showRejectForm, setShowRejectForm] = useState(false);
@@ -965,14 +984,8 @@ export default function AdminContractsPage() {
           </button>
 
           <button
-            onClick={() =>
-              openDialog('Lập Biên Bản Sự Cố Hợp Đồng', 'admin/claims', [
-                f('contractId', 'ID Hợp đồng phát sinh sự cố', 'number'),
-                f('damagedWeightKg', 'Khối lượng hàng hư hỏng / dập nát (kg)', 'number'),
-                f('cause', 'Nguyên nhân sự cố (đứt chuỗi lạnh / trễ hẹn / dập nát)'),
-                select('liableParty', 'Bên chịu trách nhiệm bồi thường', ['PLATFORM', 'FARMER']),
-              ])
-            }
+            type="button"
+            onClick={openCreateClaimModal}
             className="px-4 py-2.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer"
           >
             <ShieldAlert className="w-4 h-4" /> Lập Biên Bản Sự Cố
@@ -1402,19 +1415,7 @@ export default function AdminContractsPage() {
           </div>
           <button
             type="button"
-            onClick={() => {
-              openDialog(
-                'Lập Biên Bản Sự Cố / Tranh Chấp Hợp Đồng B2B',
-                'admin/claims',
-                [
-                  select('contractId', 'Mã hợp đồng B2B', contracts.map((c) => String(c.id))),
-                  f('damagedWeightKg', 'Khối lượng hư hỏng (kg)', 'number', 10),
-                  f('cause', 'Mô tả chi tiết nguyên nhân sự cố'),
-                  select('liableParty', 'Bên chịu trách nhiệm', ['PLATFORM', 'FARMER']),
-                ],
-                'POST'
-              );
-            }}
+            onClick={openCreateClaimModal}
             className="px-3.5 py-1.5 text-xs font-bold text-[#10542C] bg-[#EAF5E9] hover:bg-[#D7EED6] rounded-xl transition-all shadow-2xs flex items-center gap-1.5 cursor-pointer self-start sm:self-auto"
           >
             <Plus className="w-3.5 h-3.5" />
@@ -2312,6 +2313,230 @@ export default function AdminContractsPage() {
           }}
         />
       )}
+
+      {/* Modal Lập Biên Bản Sự Cố Hợp Đồng Chuyên Nghiệp */}
+      {isCreateClaimOpen && (() => {
+        const eligibleContracts = contracts.filter(
+          (c) => !['CANCELLED', 'SETTLED', 'COMPLETED', 'RFQ_SENT'].includes(str(c.status).toUpperCase())
+        );
+        const selectedContract = contracts.find((c) => String(c.id) === claimContractId);
+        const maxWeight = Number(selectedContract?.offered_weight_kg || 0);
+        const unitPrice = Number(selectedContract?.offered_price_per_kg || 0);
+        const damagedNum = Number(claimDamagedWeight || 0);
+        const estimatedComp = Math.max(0, damagedNum * unitPrice);
+
+        return (
+          <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="bg-white rounded-3xl max-w-xl w-full p-6 shadow-2xl border border-rose-100 space-y-4 max-h-[92vh] overflow-y-auto">
+              <div className="flex items-center justify-between border-b border-gray-100 pb-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-2xl bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-600">
+                    <ShieldAlert className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="font-heading font-black text-base text-[#2C3E2E]">
+                      Lập Biên Bản Sự Cố Hợp Đồng
+                    </h3>
+                    <p className="text-[11px] text-[#6B7280]">
+                      Ghi nhận hao hụt, hư hỏng chuỗi lạnh và phân định trách nhiệm bồi thường
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsCreateClaimOpen(false)}
+                  className="p-1.5 rounded-full text-gray-400 hover:text-gray-700 hover:bg-gray-100 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-[#2C3E2E] mb-1.5">
+                  Chọn hợp đồng phát sinh sự cố *
+                </label>
+                <select
+                  value={claimContractId}
+                  onChange={(e) => {
+                    setClaimContractId(e.target.value);
+                    const nextC = contracts.find((c) => String(c.id) === e.target.value);
+                    if (nextC) {
+                      setClaimDamagedWeight(String(Math.max(1, Math.round(Number(nextC.offered_weight_kg || 100) * 0.1))));
+                    }
+                  }}
+                  className="w-full rounded-xl border border-gray-200 bg-[#F9FAF8] px-3.5 py-2.5 text-xs font-semibold text-[#2C3E2E] focus:outline-none focus:border-[#10542C]"
+                >
+                  {eligibleContracts.length === 0 ? (
+                    <option value="">Không có hợp đồng đang thực hiện</option>
+                  ) : (
+                    eligibleContracts.map((c) => (
+                      <option key={String(c.id)} value={String(c.id)}>
+                        {str(c.contract_code || `#HĐ-${c.id}`)} · {str(c.product_name || 'Nông sản')} ({money(c.offered_weight_kg)} kg) — {str(c.buyer_name || 'Buyer')}
+                      </option>
+                    ))
+                  )}
+                </select>
+                {selectedContract && (
+                  <div className="mt-2 p-2.5 rounded-xl bg-[#F4F7F4] border border-[#D7EED6] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#2C3E2E]">
+                    <span>
+                      Nhà vườn: <strong>{str(selectedContract.farmer_name || 'HTX Nông Nghiệp')}</strong>
+                    </span>
+                    <span>
+                      Sản lượng: <strong className="text-[#10542C]">{money(maxWeight)} kg</strong> · Đơn giá: <strong>{money(unitPrice)} đ/kg</strong>
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-xs font-bold text-[#2C3E2E]">
+                    Khối lượng hàng hư hỏng / dập nát (kg) *
+                  </label>
+                  {maxWeight > 0 && (
+                    <span className="text-[11px] text-gray-500">Tối đa: {money(maxWeight)} kg</span>
+                  )}
+                </div>
+                <input
+                  type="number"
+                  min={0.01}
+                  max={maxWeight > 0 ? maxWeight : undefined}
+                  step="any"
+                  value={claimDamagedWeight}
+                  onChange={(e) => setClaimDamagedWeight(e.target.value)}
+                  placeholder="Nhập số kg hư hỏng..."
+                  className="w-full rounded-xl border border-gray-200 bg-[#F9FAF8] px-3.5 py-2.5 text-xs font-bold text-rose-700 focus:outline-none focus:border-rose-500"
+                />
+                {maxWeight > 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 mt-2">
+                    <div className="flex flex-wrap gap-1.5">
+                      {[
+                        { label: '10%', ratio: 0.1 },
+                        { label: '25%', ratio: 0.25 },
+                        { label: '50%', ratio: 0.5 },
+                        { label: '100% (Toàn lô)', ratio: 1 },
+                      ].map((opt) => (
+                        <button
+                          key={opt.label}
+                          type="button"
+                          onClick={() => setClaimDamagedWeight(String(Math.max(0.1, Number((maxWeight * opt.ratio).toFixed(2)))))}
+                          className="px-2.5 py-1 rounded-lg bg-gray-100 hover:bg-gray-200 text-[11px] font-bold text-gray-700 cursor-pointer"
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                    <span className="text-xs font-black text-rose-600">
+                      Ước tính bồi thường: {money(estimatedComp)} đ
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-[#2C3E2E] mb-1.5">
+                  Nguyên nhân sự cố *
+                </label>
+                <div className="flex flex-wrap gap-1.5 mb-2">
+                  {[
+                    'Đứt chuỗi lạnh / Vượt ngưỡng nhiệt độ',
+                    'Dập nát trong quá trình vận chuyển',
+                    'Giao trễ hẹn làm giảm chất lượng',
+                    'Sai quy cách đóng gói / Không đạt QC',
+                  ].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setClaimCause(preset)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer transition ${
+                        claimCause === preset
+                          ? 'bg-rose-50 border-rose-300 text-rose-700'
+                          : 'bg-white border-gray-200 text-gray-600 hover:bg-gray-50'
+                      }`}
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
+                <textarea
+                  rows={2}
+                  value={claimCause}
+                  onChange={(e) => setClaimCause(e.target.value)}
+                  placeholder="Mô tả cụ thể sự cố, hiện trạng hàng hóa..."
+                  className="w-full rounded-xl border border-gray-200 bg-[#F9FAF8] px-3.5 py-2 text-xs text-[#2C3E2E] focus:outline-none focus:border-[#10542C]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-[#2C3E2E] mb-1.5">
+                  Bên chịu trách nhiệm bồi thường *
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setClaimLiableParty('PLATFORM')}
+                    className={`p-3 rounded-xl border text-left transition cursor-pointer ${
+                      claimLiableParty === 'PLATFORM'
+                        ? 'border-blue-600 bg-blue-50/70 ring-1 ring-blue-600'
+                        : 'border-gray-200 hover:bg-gray-50'
+                    }`}
+                  >
+                    <div className="text-xs font-bold text-blue-900">Sàn / Vận chuyển HoNa Fresh</div>
+                    <div className="text-[10px] text-blue-700 mt-0.5">Sự cố xe lạnh, đứt nhiệt độ hoặc giao trễ</div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setClaimLiableParty('FARMER')}
+                    className={`p-3 rounded-xl border text-left transition cursor-pointer ${
+                      claimLiableParty === 'FARMER'
+                        ? 'border-amber-600 bg-amber-50/70 ring-1 ring-amber-600'
+                        : 'border-gray-200 hover:bg-gray-50'
+                    }`}
+                  >
+                    <div className="text-xs font-bold text-amber-900">Nhà vườn / HTX cung ứng</div>
+                    <div className="text-[10px] text-amber-700 mt-0.5">Hàng không đạt chuẩn, đóng gói sai quy cách</div>
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-gray-100">
+                <button
+                  type="button"
+                  onClick={() => setIsCreateClaimOpen(false)}
+                  className="px-4 py-2.5 rounded-xl border border-gray-200 text-xs font-bold text-gray-600 hover:bg-gray-50 cursor-pointer"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="button"
+                  disabled={submittingCreateClaim || !claimContractId || !claimCause.trim() || damagedNum <= 0 || (maxWeight > 0 && damagedNum > maxWeight)}
+                  onClick={async () => {
+                    setSubmittingCreateClaim(true);
+                    try {
+                      await api('admin/claims', 'POST', {
+                        contractId: Number(claimContractId),
+                        damagedWeightKg: damagedNum,
+                        cause: claimCause.trim(),
+                        liableParty: claimLiableParty,
+                      });
+                      setIsCreateClaimOpen(false);
+                      await loadData();
+                    } catch (err: any) {
+                      alert(err?.message || 'Không thể lập biên bản sự cố');
+                    } finally {
+                      setSubmittingCreateClaim(false);
+                    }
+                  }}
+                  className="px-5 py-2.5 rounded-xl bg-[#10542C] hover:bg-[#0C3E20] disabled:opacity-60 text-white text-xs font-bold cursor-pointer flex items-center gap-1.5"
+                >
+                  {submittingCreateClaim ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
+                  <span>{submittingCreateClaim ? 'Đang lưu...' : 'Xác Nhận Lập Biên Bản'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Modal Tiếp Nhận & Duyệt Hủy Hợp Đồng Qua Khiếu Nại Sự Cố */}
       {resolvingCancelClaim && (
