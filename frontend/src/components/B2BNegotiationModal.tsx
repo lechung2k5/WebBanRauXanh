@@ -94,6 +94,7 @@ export default function B2BNegotiationModal({
 
   const [quantity, setQuantity] = useState<number>(() => moq);
   const [targetPrice, setTargetPrice] = useState<number>(() => tiers[0].pricePerKg);
+  const [isCustomPrice, setIsCustomPrice] = useState<boolean>(false);
   const [traderName, setTraderName] = useState('');
   const [traderPhone, setTraderPhone] = useState('');
   const [traderCompany, setTraderCompany] = useState('');
@@ -196,6 +197,7 @@ export default function B2BNegotiationModal({
     if (editingRfq) {
       setQuantity(editingRfq.requestedQuantityKg || moq);
       setTargetPrice(editingRfq.counterPricePerKg || editingRfq.targetPricePerKg || tiers[0].pricePerKg);
+      setIsCustomPrice(true);
       if (editingRfq.buyerName) setTraderName(editingRfq.buyerName);
       if (editingRfq.buyerPhone) setTraderPhone(editingRfq.buyerPhone);
       if (editingRfq.buyerCompany) setTraderCompany(editingRfq.buyerCompany);
@@ -220,6 +222,7 @@ export default function B2BNegotiationModal({
     } else {
       setQuantity(tiers[0].minKg);
       setTargetPrice(tiers[0].pricePerKg);
+      setIsCustomPrice(false);
     }
   }, [isOpen, product.id, editingRfq?.id]);
 
@@ -624,6 +627,7 @@ export default function B2BNegotiationModal({
                       key={tier.tierIndex}
                       type="button"
                       onClick={() => {
+                        setIsCustomPrice(false);
                         setQuantity(tier.minKg);
                         setTargetPrice(tier.pricePerKg);
                       }}
@@ -717,6 +721,7 @@ export default function B2BNegotiationModal({
                     <button
                       type="button"
                       onClick={() => {
+                        setIsCustomPrice(false);
                         setQuantity(advisory.nextTier!.minKg);
                         setTargetPrice(advisory.nextTier!.pricePerKg);
                       }}
@@ -728,6 +733,7 @@ export default function B2BNegotiationModal({
                   <button
                     type="button"
                     onClick={() => {
+                      setIsCustomPrice(false);
                       setQuantity(tiers[2].minKg);
                       setTargetPrice(tiers[2].pricePerKg);
                     }}
@@ -797,7 +803,7 @@ export default function B2BNegotiationModal({
                       const val = e.target.value;
                       const newQty = val === '' ? 0 : Math.max(0, Number(val));
                       setQuantity(newQty);
-                      if (newQty > 0) {
+                      if (newQty > 0 && !isCustomPrice) {
                         const adv = analyzeBuyerPurchaseStrategy(
                           newQty,
                           basePrice,
@@ -829,13 +835,15 @@ export default function B2BNegotiationModal({
                         type="button"
                         onClick={() => {
                           setQuantity(qty);
-                          const adv = analyzeBuyerPurchaseStrategy(
-                            qty,
-                            basePrice,
-                            categoryConfig,
-                            totalLotVolume
-                          );
-                          setTargetPrice(adv.appliedPricePerKg);
+                          if (!isCustomPrice) {
+                            const adv = analyzeBuyerPurchaseStrategy(
+                              qty,
+                              basePrice,
+                              categoryConfig,
+                              totalLotVolume
+                            );
+                            setTargetPrice(adv.appliedPricePerKg);
+                          }
                         }}
                         className={`text-xs px-2.5 py-1 rounded-md font-bold transition-all cursor-pointer ${
                           quantity === qty
@@ -866,6 +874,7 @@ export default function B2BNegotiationModal({
                     value={targetPrice === 0 ? '' : targetPrice}
                     onChange={(e) => {
                       const val = e.target.value;
+                      setIsCustomPrice(true);
                       setTargetPrice(val === '' ? 0 : Math.max(0, Number(val)));
                     }}
                     className="w-full bg-[#F9F9F5] border border-[#E5E7EB] rounded-xl px-3.5 h-11 text-sm font-bold text-[#E53935] focus:outline-none focus:border-[#10542C]"
@@ -887,7 +896,10 @@ export default function B2BNegotiationModal({
                     <button
                       key={tier.label}
                       type="button"
-                      onClick={() => setTargetPrice(tier.price)}
+                      onClick={() => {
+                        setIsCustomPrice(true);
+                        setTargetPrice(tier.price);
+                      }}
                       className={`text-xs px-2.5 py-1 rounded-md font-bold transition-all cursor-pointer ${
                         targetPrice === tier.price
                           ? 'bg-[#E53935] text-white shadow-xs'

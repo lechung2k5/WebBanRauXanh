@@ -3,9 +3,9 @@
   "appName": "HoNa Driver",
   "webDir": "www",
   "server": {
-    "url": "http://localhost:3000/portal/driver",
+    "url": "https://honafresh.vercel.app/portal/driver",
     "cleartext": true,
-    "allowNavigation": ["localhost", "127.0.0.1"]
+    "allowNavigation": ["honafresh.vercel.app", "*.vercel.app", "54-251-17-236.sslip.io"]
   },
   "android": {
     "allowMixedContent": true

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import ImageUploadField from '../ImageUploadField';
 import {
@@ -321,6 +321,17 @@ export function Module2HarvestLots({ activeTab = 'lots' }: Module2HarvestLotsPro
     }
   }, []);
 
+  const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const scheduleSilentRefresh = useCallback(() => {
+    if (refreshTimerRef.current) {
+      clearTimeout(refreshTimerRef.current);
+    }
+    refreshTimerRef.current = setTimeout(() => {
+      fetchLots(true);
+      fetchStats();
+    }, 250);
+  }, []);
+
   // Realtime Sync hai chiều với Nông dân (Farmer) qua STOMP WebSocket & Local Events
   useEffect(() => {
     // 1. ĐỒNG BỘ REALTIME WEBSOCKET STOMP CHUẨN XUYÊN TRÌNH DUYỆT (/topic/lots)
@@ -350,9 +361,8 @@ export function Module2HarvestLots({ activeTab = 'lots' }: Module2HarvestLotsPro
           `🔔 Nông dân vừa đăng ký lô nông sản mới: ${lotData.productName} (${lotData.lotCode}) - Đang chờ duyệt!`
         );
 
-        // Đồng bộ dữ liệu đầy đủ từ DB
-        fetchLots();
-        fetchStats();
+        // Đồng bộ dữ liệu đầy đủ từ DB (chạy ngầm, gom nhóm tránh gọi trùng)
+        scheduleSilentRefresh();
       } else if (action === 'LOT_UPDATED' || action === 'LOT_STATUS_CHANGED' || action === 'STATUS_UPDATED') {
         if (lotData) {
           setAllLots((prev) => {
@@ -362,8 +372,7 @@ export function Module2HarvestLots({ activeTab = 'lots' }: Module2HarvestLotsPro
             );
           });
         }
-        fetchLots();
-        fetchStats();
+        scheduleSilentRefresh();
       } else if (action === 'LOT_RESERVED' || action === 'LOT_HARVESTED' || action === 'DEPOSIT_PAID') {
         const lotCode = payload?.lotCode || payload?.contract?.lotCode;
         if (lotCode) {
@@ -372,14 +381,12 @@ export function Module2HarvestLots({ activeTab = 'lots' }: Module2HarvestLotsPro
             `🔔 Lô hàng ${lotCode} đã được chốt hợp đồng và ${action === 'LOT_HARVESTED' ? 'thu hoạch xong' : 'đã nhận cọc bảo chứng'}!`
           );
         }
-        fetchLots();
-        fetchStats();
+        scheduleSilentRefresh();
       } else if (action === 'LOT_CANCELLED' || action === 'LOT_DELETED') {
         if (lotData?.id) {
           setAllLots((prev) => prev.filter((l) => l.id !== lotData.id));
         }
-        fetchLots();
-        fetchStats();
+        scheduleSilentRefresh();
       }
     });
 
@@ -391,8 +398,7 @@ export function Module2HarvestLots({ activeTab = 'lots' }: Module2HarvestLotsPro
       setRealtimeNotification(
         `🔔 Hợp đồng ${contract?.contractCode || payload?.contractCode || ''} cho lô ${lotCode || ''} vừa cập nhật trạng thái: ${payload?.action || 'Đã nộp cọc'}`
       );
-      fetchLots();
-      fetchStats();
+      scheduleSilentRefresh();
     });
 
     // 2. Local Event Sync (Cùng tab/cửa sổ)
@@ -406,8 +412,7 @@ export function Module2HarvestLots({ activeTab = 'lots' }: Module2HarvestLotsPro
         type === 'CONTRACT_CREATED' ||
         type === 'HARVEST_COMPLETED'
       ) {
-        fetchLots();
-        fetchStats();
+        scheduleSilentRefresh();
       }
     };
     window.addEventListener('b2b_sync_event', handleSync);
@@ -424,12 +429,14 @@ export function Module2HarvestLots({ activeTab = 'lots' }: Module2HarvestLotsPro
         event.type === 'HARVEST_COMPLETED' ||
         event.type === 'FULFILLMENT_STEP_UPDATED'
       ) {
-        fetchLots();
-        fetchStats();
+        scheduleSilentRefresh();
       }
     });
 
     return () => {
+      if (refreshTimerRef.current) {
+        clearTimeout(refreshTimerRef.current);
+      }
       unsubWsLots();
       unsubWsContracts();
       window.removeEventListener('b2b_sync_event', handleSync);
@@ -459,8 +466,10 @@ export function Module2HarvestLots({ activeTab = 'lots' }: Module2HarvestLotsPro
     };
   }, [selectedLotDetail, isLotFormOpen, statusModalLot, isCategoryModalOpen]);
 
-  const fetchLots = async () => {
-    setLoadingLots(true);
+  const fetchLots = async (silent = false) => {
+    if (!silent) {
+      setLoadingLots(true);
+    }
     try {
       const res = await getAdminHarvestLotsApi({
         page: 0,
@@ -602,7 +611,7 @@ export function Module2HarvestLots({ activeTab = 'lots' }: Module2HarvestLotsPro
         lot.lotCode
       );
 
-      // 3. Bắn event đồng bộ realtime sang Portal Nông dân
+      // 3. Bắn event đồng bộ realtime sang Portal Nông dân (tự kích hoạt scheduleSilentRefresh)
       notifySyncEvent('LOT_STATUS_UPDATED', {
         lot: updated || { ...lot, status: 'OPEN' },
         lotCode: lot.lotCode,
@@ -610,9 +619,6 @@ export function Module2HarvestLots({ activeTab = 'lots' }: Module2HarvestLotsPro
         status: 'OPEN',
         auditNote: 'Đã thẩm định và phê duyệt mở bán sỉ',
       });
-
-      await fetchLots();
-      await fetchStats();
     } catch (err: any) {
       console.warn('Lỗi khi duyệt nhanh:', err);
       const fallbackUpdated: HarvestLot = { ...lot, status: 'OPEN' };
@@ -657,7 +663,7 @@ export function Module2HarvestLots({ activeTab = 'lots' }: Module2HarvestLotsPro
       );
       setStatusModalLot(null);
 
-      // Phát thông báo và đồng bộ realtime trạng thái lô cho Nông dân (Farmer)
+      // Phát thông báo và đồng bộ realtime trạng thái lô cho Nông dân (tự kích hoạt scheduleSilentRefresh)
       notifySyncEvent('LOT_STATUS_UPDATED', {
         lot: updated || { ...statusModalLot, status: newStatusValue },
         lotCode: statusModalLot.lotCode,
@@ -666,13 +672,10 @@ export function Module2HarvestLots({ activeTab = 'lots' }: Module2HarvestLotsPro
         rejectionReason: statusReason.trim() || undefined,
         auditNote: statusAuditNote.trim() || undefined,
       });
-
-      await fetchLots();
-      await fetchStats();
     } catch (err: any) {
       console.warn('Lỗi khi cập nhật trạng thái lô hàng:', err);
       setStatusModalLot(null);
-      await fetchLots();
+      scheduleSilentRefresh();
     } finally {
       setIsSubmittingStatus(false);
     }
@@ -1070,8 +1073,6 @@ export function Module2HarvestLots({ activeTab = 'lots' }: Module2HarvestLotsPro
             auditNote: payload.auditNote,
           });
         }
-
-        await fetchLots();
       } else {
         const created = await createHarvestLotApi(payload);
         setIsLotFormOpen(false);
@@ -1098,9 +1099,8 @@ export function Module2HarvestLots({ activeTab = 'lots' }: Module2HarvestLotsPro
         setFilterStatus('ALL');
         setFilterCategory('ALL');
         setSearchKw('');
-        await fetchLots();
       }
-      await fetchStats();
+      scheduleSilentRefresh();
     } catch (err: any) {
       alert(err.message || 'Lỗi khi lưu lô nông sản');
     } finally {
