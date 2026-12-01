@@ -488,16 +488,21 @@ export default function AdminContractsPage() {
             (s.contractCode && str(s.contractCode).toUpperCase().replace(/^#/, '') === cleanCode) ||
             s.id === Number(row.id)
         );
-        const isApprovedByStore = approvedCodes.has(cleanCode);
-        const isPkgApproved = Boolean(
-          isApprovedByStore ||
-          (sc as any)?.packagingApproved ||
-          (sc as any)?.packaging_approved ||
-          row.packaging_approved ||
-          sc?.status === 'PACKAGING_APPROVED' ||
-          str(row.status) === 'PACKAGING_APPROVED' ||
-          sc?.fulfillmentStatusName?.includes('Đã Duyệt Đóng Gói')
-        );
+        const serverPkgFlag = row.packaging_approved ?? (row as any).packagingApproved;
+        const isServerExplicitlyUnapproved =
+          serverPkgFlag === false && str(row.status).toUpperCase() !== 'PACKAGING_APPROVED';
+        const isApprovedByStore = !isServerExplicitlyUnapproved && approvedCodes.has(cleanCode);
+        const isPkgApproved = isServerExplicitlyUnapproved
+          ? false
+          : Boolean(
+              isApprovedByStore ||
+              (sc as any)?.packagingApproved ||
+              (sc as any)?.packaging_approved ||
+              row.packaging_approved ||
+              sc?.status === 'PACKAGING_APPROVED' ||
+              str(row.status) === 'PACKAGING_APPROVED' ||
+              sc?.fulfillmentStatusName?.includes('Đã Duyệt Đóng Gói')
+            );
         const isDepositPaid = Boolean(
           sc?.depositStatus === 'DEPOSIT_PAID' ||
           (sc?.depositStatus as string) === 'PAID' ||
@@ -545,7 +550,9 @@ export default function AdminContractsPage() {
 
         const computedFulfillStatus = isServerAdvanced
           ? (row.fulfillment_status || finalStatus)
-          : (sc?.fulfillmentStatusName || (isPkgApproved ? 'Đã Duyệt Đóng Gói (Sẵn Sàng Điều Xe)' : row.fulfillment_status));
+          : isServerExplicitlyUnapproved
+            ? (row.fulfillment_status || 'HARVEST_SUBMITTED')
+            : (sc?.fulfillmentStatusName || (isPkgApproved ? 'Đã Duyệt Đóng Gói (Sẵn Sàng Điều Xe)' : row.fulfillment_status));
 
         const resolvedDepositReceived = isDepositPaid
           ? (Number(row.deposit_received || 0) > 0 ? row.deposit_received : (sc?.depositAmount || row.deposit_30_amount || (row as any).deposit_amount || 0))
