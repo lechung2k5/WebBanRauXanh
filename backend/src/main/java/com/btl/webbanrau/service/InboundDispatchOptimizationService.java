@@ -151,14 +151,17 @@ public class InboundDispatchOptimizationService {
                 return true; // Mặc định Hub Lâm Đồng tiếp nhận các lô nông sản rẫy vùng cao hoặc chưa phân bổ
             case "HUB-CU-CHI":
                 return textToMatch.contains("củ chi") || textToMatch.contains("tân an hội") || textToMatch.contains("bình dương")
-                        || textToMatch.contains("đồng nai") || textToMatch.contains("tây ninh") || textToMatch.contains("hub-cu-chi");
+                        || textToMatch.contains("đồng nai") || textToMatch.contains("tây ninh") || textToMatch.contains("hub-cu-chi")
+                        || textToMatch.contains("hồ chí minh") || textToMatch.contains("tp.hcm") || textToMatch.contains("tphcm")
+                        || textToMatch.contains("sài gòn");
             case "HUB-CAI-BE":
                 return textToMatch.contains("cái bè") || textToMatch.contains("tiền giang") || textToMatch.contains("đồng tháp")
                         || textToMatch.contains("bến tre") || textToMatch.contains("vĩnh long") || textToMatch.contains("cần thơ")
                         || textToMatch.contains("đbscl") || textToMatch.contains("hub-cai-be");
             case "HUB-BUON-HO":
                 return textToMatch.contains("buôn hồ") || textToMatch.contains("đắk lắk") || textToMatch.contains("dak lak")
-                        || textToMatch.contains("buôn ma thuột") || textToMatch.contains("đoàn kết") || textToMatch.contains("hub-buon-ho");
+                        || textToMatch.contains("buôn ma thuột") || textToMatch.contains("buôn ma thuật") || textToMatch.contains("bmt")
+                        || textToMatch.contains("đoàn kết") || textToMatch.contains("hub-buon-ho");
             case "HUB-HA-NOI":
                 return textToMatch.contains("hà nội") || textToMatch.contains("sài đồng") || textToMatch.contains("long biên")
                         || textToMatch.contains("bắc bộ") || textToMatch.contains("bắc ninh") || textToMatch.contains("mộc châu")

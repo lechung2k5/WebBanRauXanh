@@ -245,9 +245,22 @@ function AdminInboundDispatchContent() {
         api<any[]>('admin/cold-assets').catch(() => []),
       ]);
 
+      let finalWaitingLots = wLots;
+      if (highlightCode) {
+        const cleanH = highlightCode.replace(/^#/, '').trim().toUpperCase();
+        const foundInHub = wLots.some((c) => c.contract_code?.replace(/^#/, '').trim().toUpperCase() === cleanH);
+        if (!foundInHub) {
+          const allLots = await fleetDispatchApi.getWaitingLots().catch(() => []);
+          const crossHubMatch = allLots.find((c) => c.contract_code?.replace(/^#/, '').trim().toUpperCase() === cleanH);
+          if (crossHubMatch) {
+            finalWaitingLots = [crossHubMatch, ...wLots];
+          }
+        }
+      }
+
       setVehicles(vList);
       setDrivers(dList);
-      setWaitingLots(wLots);
+      setWaitingLots(finalWaitingLots);
       setTrips(tList);
       setColdAssets(Array.isArray(assets) ? assets : []);
     } catch (err: any) {
@@ -255,7 +268,7 @@ function AdminInboundDispatchContent() {
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [highlightCode]);
 
   const selectedHubIdRef = React.useRef(selectedHubId);
   const refreshTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);

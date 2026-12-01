@@ -14,9 +14,12 @@ import java.nio.charset.StandardCharsets;
 import java.security.*;
 import java.time.*;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 public class TokenService {
+    private record RecentRotation(AuthResponse response, Instant validUntil) {}
+    private final Map<String, RecentRotation> recentRotations = new ConcurrentHashMap<>();
     private final RefreshTokenRepository tokens;
     private final UserRepository users;
     private final JwtEncoder encoder;
@@ -24,7 +27,7 @@ public class TokenService {
     private final long accessSeconds;
     private static final SecureRandom RANDOM = new SecureRandom();
     public TokenService(RefreshTokenRepository tokens, UserRepository users,
-                        @Value("${app.jwt.secret}") String secret, @Value("${app.jwt.access-seconds:900}") long seconds) {
+                        @Value("${app.jwt.secret}") String secret, @Value("${app.jwt.access-seconds:3600}") long seconds) {
         byte[] bytes=secret.getBytes(StandardCharsets.UTF_8);
         if(bytes.length<32) throw new IllegalStateException("JWT_SECRET phải có ít nhất 32 bytes");
         this.tokens=tokens; this.users=users; this.accessSeconds=seconds;
@@ -65,17 +68,26 @@ public class TokenService {
         return result;
     }
     @Transactional(noRollbackFor=AuthException.class)
-    public AuthResponse refresh(String raw) {
-        RefreshToken old=tokens.findByTokenHash(hash(raw)).orElseThrow(()->new AuthException(401,"INVALID_REFRESH","Phiên không hợp lệ"));
+    public synchronized AuthResponse refresh(String raw) {
+        String tokenHash = hash(raw);
+        Instant now = Instant.now();
+        recentRotations.entrySet().removeIf(e -> e.getValue().validUntil().isBefore(now));
+        RecentRotation cached = recentRotations.get(tokenHash);
+        if (cached != null && !cached.validUntil().isBefore(now)) {
+            return cached.response();
+        }
+        RefreshToken old=tokens.findByTokenHash(tokenHash).orElseThrow(()->new AuthException(401,"INVALID_REFRESH","Phiên không hợp lệ"));
         if(old.isRevoked()) {
             tokens.revokeFamily(old.getFamilyId());
             User user=old.getUser(); user.setTokenVersion(user.getTokenVersion()+1); users.save(user);
             throw new AuthException(401,"REFRESH_REUSED","Phát hiện sử dụng lại token. Vui lòng đăng nhập lại.");
         }
-        if(!old.getExpiresAt().isAfter(Instant.now()) || !old.getUser().isEnabled() || !old.getUser().isEmailVerified())
+        if(!old.getExpiresAt().isAfter(now) || !old.getUser().isEnabled() || !old.getUser().isEmailVerified())
             throw new AuthException(401,"SESSION_EXPIRED","Phiên đã hết hạn hoặc bị khóa");
         old.setRevoked(true); tokens.saveAndFlush(old);
-        return issue(old.getUser(),old.isRememberMe(),old.getFamilyId(),old.getExpiresAt());
+        AuthResponse issued = issue(old.getUser(),old.isRememberMe(),old.getFamilyId(),old.getExpiresAt());
+        recentRotations.put(tokenHash, new RecentRotation(issued, now.plusSeconds(15)));
+        return issued;
     }
     @Transactional
     public void logout(String raw) {

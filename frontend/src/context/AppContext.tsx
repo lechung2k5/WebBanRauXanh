@@ -123,7 +123,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       }
     });
+    const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void fetch('/api/backend/auth/refresh-token', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'X-HoNa-Request': '1' },
+      }).catch(() => {});
+    }, 20 * 60 * 1000);
     return () => {
+      clearInterval(timer);
       unsub();
     };
   }, [currentUser?.id]);
