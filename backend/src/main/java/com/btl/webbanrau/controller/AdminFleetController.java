@@ -62,30 +62,73 @@ public class AdminFleetController {
         return ApiResponse.success("Đã cập nhật trạng thái phương tiện", fleetManagementService.updateVehicleStatus(id, status));
     }
 
+    // Helper: Nếu người gọi là WAREHOUSE_MANAGER (không phải ADMIN), khóa chặt phạm vi vào đúng kho của mình
+    private Long resolveRestrictedHubId() {
+        User actor = AuthService.current();
+        if (actor == null || AuthService.has(actor, "ADMIN")) {
+            return null;
+        }
+        if (actor.getAssignedHubId() != null) {
+            return actor.getAssignedHubId();
+        }
+        String uname = actor.getUsername() != null ? actor.getUsername().toLowerCase() : "";
+        if (uname.contains("cuchi")) return 1L;
+        if (uname.contains("ductrong")) return 2L;
+        if (uname.contains("caibe")) return 3L;
+        if (uname.contains("buonho")) return 4L;
+        if (uname.contains("hanoi")) return 5L;
+        throw new com.btl.webbanrau.service.AuthException(403, "NO_ASSIGNED_HUB", "Tài khoản Quản lý kho chưa được gán kho phụ trách.");
+    }
+
+    private void assertHubAccess(Long targetHubId) {
+        Long restricted = resolveRestrictedHubId();
+        if (restricted != null && !restricted.equals(targetHubId)) {
+            throw new com.btl.webbanrau.service.AuthException(403, "FORBIDDEN_HUB", "Bạn chỉ có quyền quản lý nhân sự thuộc kho của mình.");
+        }
+    }
+
     // --- DRIVERS & STAFF ---
     @GetMapping("/drivers")
     public Object listDrivers(
             @RequestParam(required = false) Long warehouseId,
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String role) {
-        if ("AVAILABLE".equalsIgnoreCase(status) && warehouseId != null) {
-            return ApiResponse.success(fleetManagementService.getAvailableDriversByHub(warehouseId));
+        Long restricted = resolveRestrictedHubId();
+        Long effectiveHubId = restricted != null ? restricted : warehouseId;
+        if ("AVAILABLE".equalsIgnoreCase(status) && effectiveHubId != null) {
+            return ApiResponse.success(fleetManagementService.getAvailableDriversByHub(effectiveHubId));
         }
-        return ApiResponse.success(fleetManagementService.getStaff(warehouseId, role));
+        return ApiResponse.success(fleetManagementService.getStaff(effectiveHubId, role));
+    }
+
+    @GetMapping("/drivers/paged")
+    public Object listDriversPaged(
+            @RequestParam(required = false) Long warehouseId,
+            @RequestParam(required = false) String role,
+            @RequestParam(defaultValue = "") String q,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size) {
+        Long restricted = resolveRestrictedHubId();
+        Long effectiveHubId = restricted != null ? restricted : warehouseId;
+        return ApiResponse.success(fleetManagementService.getStaffPaged(effectiveHubId, role, q, page, size));
     }
 
     @PostMapping("/drivers")
     public Object createDriver(@Valid @RequestBody FleetDriverRequest request) {
+        assertHubAccess(request.getWarehouseId());
         return ApiResponse.success("Đã thêm nhân viên mới vào kho", fleetManagementService.createDriver(request));
     }
 
     @PutMapping("/drivers/{id}")
     public Object updateDriver(@PathVariable Long id, @Valid @RequestBody FleetDriverRequest request) {
+        assertHubAccess(fleetManagementService.getDriverById(id).getWarehouseId());
+        assertHubAccess(request.getWarehouseId());
         return ApiResponse.success("Đã cập nhật thông tin nhân viên", fleetManagementService.updateDriver(id, request));
     }
 
     @PatchMapping("/drivers/{id}/status")
     public Object updateDriverStatus(@PathVariable Long id, @RequestBody Map<String, String> payload) {
+        assertHubAccess(fleetManagementService.getDriverById(id).getWarehouseId());
         String status = payload.get("status");
         if (status == null || status.isBlank()) {
             throw new IllegalArgumentException("Trạng thái không được để trống");
@@ -93,8 +136,20 @@ public class AdminFleetController {
         return ApiResponse.success("Đã cập nhật trạng thái nhân viên", fleetManagementService.updateDriverStatus(id, status));
     }
 
+    @PatchMapping("/drivers/{id}/toggle-lock")
+    public Object toggleDriverLock(@PathVariable Long id, @RequestBody(required = false) AuthRequests.ToggleLock req) {
+        Long restricted = resolveRestrictedHubId();
+        User actor = AuthService.current();
+        String reason = req != null ? req.reason() : null;
+        return ApiResponse.success(
+                "Đã cập nhật trạng thái tài khoản nhân viên",
+                fleetManagementService.toggleStaffAccountLock(id, actor != null ? actor.getId() : null, restricted, reason)
+        );
+    }
+
     @DeleteMapping("/drivers/{id}")
     public Object deleteDriver(@PathVariable Long id) {
+        assertHubAccess(fleetManagementService.getDriverById(id).getWarehouseId());
         fleetManagementService.deleteDriver(id);
         return ApiResponse.success("Đã xóa nhân viên khỏi hệ thống", null);
     }

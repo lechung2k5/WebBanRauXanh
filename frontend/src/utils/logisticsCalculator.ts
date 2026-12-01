@@ -160,7 +160,7 @@ export const COLD_STORAGE_HUBS_NATIONWIDE: ColdHubInfo[] = [
   // 1. Tây Nguyên
   {
     id: 'HUB-TN-01',
-    name: 'Trạm Lạnh Cross-docking Đức Trọng, Lâm Đồng - Buồng Lạnh A1',
+    name: 'Trạm Lạnh Đức Trọng, Lâm Đồng',
     region: 'Tây Nguyên',
     province: 'Lâm Đồng',
     address: 'Km 215 Quốc lộ 20, TT. Liên Nghĩa, H. Đức Trọng, Lâm Đồng',
@@ -172,7 +172,7 @@ export const COLD_STORAGE_HUBS_NATIONWIDE: ColdHubInfo[] = [
   },
   {
     id: 'HUB-TN-02',
-    name: 'Trạm Lạnh Đơn Dương - Ka Đô, Lâm Đồng - Buồng Lạnh B1',
+    name: 'Trạm Lạnh Đơn Dương - Ka Đô, Lâm Đồng',
     region: 'Tây Nguyên',
     province: 'Lâm Đồng',
     address: 'Đường 2/4, Xã Ka Đô, H. Đơn Dương, Lâm Đồng (Thủ phủ rau ăn lá)',
@@ -184,7 +184,7 @@ export const COLD_STORAGE_HUBS_NATIONWIDE: ColdHubInfo[] = [
   },
   {
     id: 'HUB-TN-03',
-    name: 'Trạm Lạnh Nông Sản Buôn Hồ, Đắk Lắk - Buồng Lạnh C1',
+    name: 'Trạm Lạnh Nông Sản Buôn Hồ, Đắk Lắk',
     region: 'Tây Nguyên',
     province: 'Đắk Lắk',
     address: 'Quốc lộ 14, P. An Lạc, TX. Buôn Hồ, Đắk Lắk',
@@ -196,7 +196,7 @@ export const COLD_STORAGE_HUBS_NATIONWIDE: ColdHubInfo[] = [
   },
   {
     id: 'HUB-TN-04',
-    name: 'Trạm Lạnh Chư Sê - Pleiku, Gia Lai - Buồng Lạnh D1',
+    name: 'Trạm Lạnh Chư Sê - Pleiku, Gia Lai',
     region: 'Tây Nguyên',
     province: 'Gia Lai',
     address: 'Thị trấn Chư Sê, Huyện Chư Sê, Gia Lai',
@@ -210,7 +210,7 @@ export const COLD_STORAGE_HUBS_NATIONWIDE: ColdHubInfo[] = [
   // 2. Đồng bằng Sông Cửu Long (Miền Tây)
   {
     id: 'HUB-MT-01',
-    name: 'Trạm Lạnh Nông Sản Cái Bè - Cai Lậy, Tiền Giang - Buồng Lạnh TB1',
+    name: 'Trạm Lạnh Nông Sản Cái Bè - Cai Lậy, Tiền Giang',
     region: 'ĐBSCL',
     province: 'Tiền Giang',
     address: 'Quốc lộ 1A, Xã Hòa Khánh, H. Cái Bè, Tiền Giang',
@@ -222,7 +222,7 @@ export const COLD_STORAGE_HUBS_NATIONWIDE: ColdHubInfo[] = [
   },
   {
     id: 'HUB-MT-02',
-    name: 'Trạm Lạnh Nông Sản Thốt Nốt, Cần Thơ - Buồng Lạnh CT1',
+    name: 'Trạm Lạnh Nông Sản Thốt Nốt, Cần Thơ',
     region: 'ĐBSCL',
     province: 'Cần Thơ',
     address: 'Khu công nghiệp Thốt Nốt, P. Thới Thuận, Q. Thốt Nốt, TP. Cần Thơ',
@@ -234,7 +234,7 @@ export const COLD_STORAGE_HUBS_NATIONWIDE: ColdHubInfo[] = [
   },
   {
     id: 'HUB-MT-03',
-    name: 'Trạm Lạnh Lấp Vò - Sa Đéc, Đồng Tháp - Buồng Lạnh DT1',
+    name: 'Trạm Lạnh Lấp Vò - Sa Đéc, Đồng Tháp',
     region: 'ĐBSCL',
     province: 'Đồng Tháp',
     address: 'Đường ĐT 848, Xã Tân Khánh Trung, H. Lấp Vò, Đồng Tháp',
@@ -246,7 +246,7 @@ export const COLD_STORAGE_HUBS_NATIONWIDE: ColdHubInfo[] = [
   },
   {
     id: 'HUB-MT-04',
-    name: 'Trạm Lạnh Bến Tre - Châu Thành, Bến Tre - Buồng Lạnh BT1',
+    name: 'Trạm Lạnh Bến Tre - Châu Thành, Bến Tre',
     region: 'ĐBSCL',
     province: 'Bến Tre',
     address: 'Quốc lộ 60, Xã Hữu Định, Huyện Châu Thành, Bến Tre',
@@ -260,7 +260,7 @@ export const COLD_STORAGE_HUBS_NATIONWIDE: ColdHubInfo[] = [
   // 3. Đông Nam Bộ & Trung Tâm Tiêu Thụ
   {
     id: 'HUB-DNB-01',
-    name: 'Tổng Kho Lạnh Cross-docking Củ Chi, TP.HCM - Hub Trung Tâm',
+    name: 'Tổng Kho Lạnh Củ Chi, TP.HCM',
     region: 'Đông Nam Bộ',
     province: 'TP.HCM',
     address: 'Khu công nghiệp Tân Phú Trung, Quốc lộ 22, Củ Chi, TP.HCM',
@@ -272,7 +272,7 @@ export const COLD_STORAGE_HUBS_NATIONWIDE: ColdHubInfo[] = [
   },
   {
     id: 'HUB-DNB-02',
-    name: 'Trạm Lạnh Long Khánh, Đồng Nai - Buồng Lạnh DN1',
+    name: 'Trạm Lạnh Long Khánh, Đồng Nai',
     region: 'Đông Nam Bộ',
     province: 'Đồng Nai',
     address: 'Đường Hùng Vương, P. Xuân Trung, TP. Long Khánh, Đồng Nai',
@@ -286,7 +286,7 @@ export const COLD_STORAGE_HUBS_NATIONWIDE: ColdHubInfo[] = [
   // 4. Duyên Hải & Miền Trung
   {
     id: 'HUB-MT-CENTRAL-01',
-    name: 'Trạm Lạnh Hòa Vang, Đà Nẵng - Buồng Lạnh ĐN1',
+    name: 'Trạm Lạnh Hòa Vang, Đà Nẵng',
     region: 'Duyên Hải & Miền Trung',
     province: 'Đà Nẵng',
     address: 'Quốc lộ 14B, Xã Hòa Nhơn, H. Hòa Vang, TP. Đà Nẵng',
@@ -298,7 +298,7 @@ export const COLD_STORAGE_HUBS_NATIONWIDE: ColdHubInfo[] = [
   },
   {
     id: 'HUB-MT-CENTRAL-02',
-    name: 'Trạm Lạnh Cam Ranh, Khánh Hòa - Buồng Lạnh KH1',
+    name: 'Trạm Lạnh Cam Ranh, Khánh Hòa',
     region: 'Duyên Hải & Miền Trung',
     province: 'Khánh Hòa',
     address: 'Quốc lộ 1A, Phường Cam Phú, TP. Cam Ranh, Khánh Hòa',
@@ -310,7 +310,7 @@ export const COLD_STORAGE_HUBS_NATIONWIDE: ColdHubInfo[] = [
   },
   {
     id: 'HUB-MT-CENTRAL-03',
-    name: 'Trạm Lạnh Chợ Lầu - Bắc Bình, Bình Thuận - Buồng Lạnh BT1',
+    name: 'Trạm Lạnh Chợ Lầu - Bắc Bình, Bình Thuận',
     region: 'Duyên Hải & Miền Trung',
     province: 'Bình Thuận',
     address: 'Quốc lộ 1A, Thị trấn Chợ Lầu, H. Bắc Bình, Bình Thuận',
@@ -324,7 +324,7 @@ export const COLD_STORAGE_HUBS_NATIONWIDE: ColdHubInfo[] = [
   // 5. Miền Bắc & Tây Bắc
   {
     id: 'HUB-MB-01',
-    name: 'Trạm Lạnh Cross-docking Mộc Châu, Sơn La - Buồng Lạnh MC1',
+    name: 'Trạm Lạnh Mộc Châu, Sơn La',
     region: 'Miền Bắc',
     province: 'Sơn La',
     address: 'Tiểu khu Cờ Đỏ, TT. Nông Trường Mộc Châu, Sơn La',
@@ -336,7 +336,7 @@ export const COLD_STORAGE_HUBS_NATIONWIDE: ColdHubInfo[] = [
   },
   {
     id: 'HUB-MB-02',
-    name: 'Trạm Lạnh Nông Sản Lục Ngạn, Bắc Giang - Buồng Lạnh BG1',
+    name: 'Trạm Lạnh Nông Sản Lục Ngạn, Bắc Giang',
     region: 'Miền Bắc',
     province: 'Bắc Giang',
     address: 'Quốc lộ 31, Xã Hồng Giang, Huyện Lục Ngạn, Bắc Giang',
@@ -348,7 +348,7 @@ export const COLD_STORAGE_HUBS_NATIONWIDE: ColdHubInfo[] = [
   },
   {
     id: 'HUB-MB-03',
-    name: 'Trạm Lạnh Sa Pa, Lào Cai - Buồng Lạnh SP1',
+    name: 'Trạm Lạnh Sa Pa, Lào Cai',
     region: 'Miền Bắc',
     province: 'Lào Cai',
     address: 'Phường Ô Quý Hồ, Thị xã Sa Pa, Lào Cai',
@@ -360,7 +360,7 @@ export const COLD_STORAGE_HUBS_NATIONWIDE: ColdHubInfo[] = [
   },
   {
     id: 'HUB-MB-04',
-    name: 'Tổng Kho Lạnh Phân Phối Mê Linh, Hà Nội - Hub Miền Bắc',
+    name: 'Tổng Kho Lạnh Mê Linh, Hà Nội',
     region: 'Miền Bắc',
     province: 'Hà Nội',
     address: 'Khu công nghiệp Quang Minh, Huyện Mê Linh, Hà Nội',
@@ -373,7 +373,7 @@ export const COLD_STORAGE_HUBS_NATIONWIDE: ColdHubInfo[] = [
 ];
 
 // Danh sách trạm phổ biến dạng chuỗi tương thích ngược
-export const POPULAR_COLD_HUBS = COLD_STORAGE_HUBS_NATIONWIDE.map((h) => `${h.name} (${h.tempRange})`);
+export const POPULAR_COLD_HUBS = COLD_STORAGE_HUBS_NATIONWIDE.map((h) => h.name);
 
 /**
  * Tra cứu thông tin Kho / Trạm buồng lạnh HoNa Fresh phụ trách kiểm định lô hàng

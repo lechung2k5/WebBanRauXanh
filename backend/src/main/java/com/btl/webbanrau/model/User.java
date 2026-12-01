@@ -71,6 +71,9 @@ public class User extends BaseEntity {
     @Builder.Default
     private boolean enabled = true; // Hỗ trợ khoá tài khoản
 
+    @Column(name = "lock_reason", length = 500)
+    private String lockReason;
+
     @ManyToMany(fetch = FetchType.EAGER)
     @JoinTable(
             name = "users_roles",

@@ -77,14 +77,69 @@ export const getUsersApi = async (): Promise<User[]> => {
   }
 };
 
-export const toggleUserStatusApi = async (userId: number): Promise<boolean> => {
-  const res = await fetch(`${API_BASE_URL}/users/${userId}/toggle-status`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-HoNa-Request': '1' }, body: '{}',
+export const toggleUserStatusApi = async (userId: number, reason?: string): Promise<boolean> => {
+  const res = await fetch(`${API_BASE_URL}/admin/users/${userId}/toggle-status`, {
+    method: 'PATCH',
+    headers: authHeaders({ 'Content-Type': 'application/json', 'X-HoNa-Request': '1' }),
+    body: JSON.stringify(reason ? { reason } : {}),
     credentials: 'include',
   });
-  const data: ApiResponse<boolean> = await res.json();
+  const data: ApiResponse<User> = await res.json();
   if (!res.ok) throw new Error(data.message || 'Lỗi khi thay đổi trạng thái tài khoản!');
+  return data.result?.enabled ?? false;
+};
+
+export interface PagedUsersResponse {
+  data: User[];
+  totalElements: number;
+  totalPages: number;
+  currentPage: number;
+}
+
+export const getAdminUsersPagedApi = async (params: {
+  page?: number;
+  size?: number;
+  role?: string;
+  q?: string;
+  enabled?: string;
+  kyc?: string;
+}): Promise<PagedUsersResponse> => {
+  const qs = new URLSearchParams();
+  qs.set('page', String(params.page ?? 0));
+  qs.set('size', String(params.size ?? 10));
+  if (params.role && params.role !== 'ALL') qs.set('role', params.role);
+  if (params.q?.trim()) qs.set('q', params.q.trim());
+  if (params.enabled === 'ACTIVE') qs.set('enabled', 'true');
+  if (params.enabled === 'LOCKED') qs.set('enabled', 'false');
+  if (params.kyc && params.kyc !== 'ALL') qs.set('kyc', params.kyc);
+
+  const res = await fetch(`${API_BASE_URL}/admin/users?${qs.toString()}`, {
+    cache: 'no-store',
+    credentials: 'include',
+    headers: authHeaders({ 'X-HoNa-Request': '1' }),
+  });
+  const data: ApiResponse<PagedUsersResponse> = await res.json();
+  if (!res.ok || !data.result) {
+    throw new Error(data.message || 'Không thể tải danh sách tài khoản');
+  }
+  return data.result;
+};
+
+export const updateAdminUserKycApi = async (
+  userId: number,
+  status: 'VERIFIED' | 'REJECTED',
+  note?: string
+): Promise<User> => {
+  const res = await fetch(`${API_BASE_URL}/admin/users/${userId}/kyc-status`, {
+    method: 'PATCH',
+    headers: authHeaders({ 'Content-Type': 'application/json', 'X-HoNa-Request': '1' }),
+    credentials: 'include',
+    body: JSON.stringify({ status, note: note || '' }),
+  });
+  const data: ApiResponse<User> = await res.json();
+  if (!res.ok || !data.result) {
+    throw new Error(data.message || 'Không thể cập nhật trạng thái KYC');
+  }
   return data.result;
 };
 
@@ -1793,7 +1848,7 @@ export const createHarvestLotApi = async (lotData: HarvestLotRequest): Promise<H
     reqTempMax: lotData.reqTempMax ?? 6.0,
     status: lotData.status || 'OPEN',
     imageUrl: lotData.imageUrl || 'https://images.unsplash.com/photo-1540420773420-3366772f4999?w=600',
-    warehouseLocation: lotData.warehouseLocation || 'Trạm Trung Chuyển Đức Trọng - Buồng Lạnh A1',
+    warehouseLocation: lotData.warehouseLocation || 'Trạm Lạnh Đức Trọng, Lâm Đồng',
     region: lotData.region || 'Tây Nguyên & Lâm Đồng',
     auditNote: lotData.auditNote || 'Đạt chuẩn kiểm định VietGAP',
     createdAt: new Date().toISOString(),

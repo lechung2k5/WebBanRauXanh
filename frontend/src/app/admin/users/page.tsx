@@ -1,284 +1,468 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { User } from '@/types';
-import { getUsersApi, toggleUserStatusApi } from '@/services/api';
+import {
+  getAdminUsersPagedApi,
+  toggleUserStatusApi,
+  updateAdminUserKycApi,
+} from '@/services/api';
+import LockAccountModal from '@/components/admin/LockAccountModal';
 import {
   Users,
   Loader2,
-  AlertCircle,
   Search,
   X,
+  Lock,
+  Unlock,
+  CheckCircle2,
+  XCircle,
+  ChevronLeft,
+  ChevronRight,
+  ShieldCheck,
 } from 'lucide-react';
 
 const ROLE_OPTIONS = [
   { value: 'ALL', label: 'Tất cả vai trò' },
-  { value: 'ROLE_FARMER', label: 'Nông trại' },
-  { value: 'ROLE_BUYER', label: 'Thương lái' },
-  { value: 'ROLE_WAREHOUSE_QC', label: 'QC Trạm' },
-  { value: 'ROLE_DRIVER', label: 'Tài xế' },
+  { value: 'ROLE_ADMIN', label: 'Quản trị viên' },
+  { value: 'ROLE_WAREHOUSE_MANAGER', label: 'Quản lý kho' },
   { value: 'ROLE_ACCOUNTANT', label: 'Kế toán' },
-  { value: 'ROLE_ADMIN', label: 'Admin' },
+  { value: 'ROLE_WAREHOUSE_QC', label: 'Nhân viên kiểm định QC' },
+  { value: 'ROLE_DRIVER', label: 'Tài xế xe lạnh' },
+  { value: 'ROLE_FARMER', label: 'Nhà vườn / Hợp tác xã' },
+  { value: 'ROLE_BUYER', label: 'Thương lái' },
   { value: 'ROLE_USER', label: 'Khách hàng' },
 ];
+
+const ROLE_LABELS_VI: Record<string, { label: string; badgeClass: string }> = {
+  ROLE_ADMIN: { label: 'Quản trị viên', badgeClass: 'bg-red-50 text-red-700 border-red-200' },
+  ROLE_WAREHOUSE_MANAGER: { label: 'Quản lý kho', badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
+  ROLE_ACCOUNTANT: { label: 'Kế toán', badgeClass: 'bg-rose-50 text-rose-700 border-rose-200' },
+  ROLE_WAREHOUSE_QC: { label: 'Nhân viên kiểm định QC', badgeClass: 'bg-teal-50 text-teal-700 border-teal-200' },
+  ROLE_DRIVER: { label: 'Tài xế xe lạnh', badgeClass: 'bg-purple-50 text-purple-700 border-purple-200' },
+  ROLE_FARMER: { label: 'Nhà vườn / Hợp tác xã', badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+  ROLE_BUYER: { label: 'Thương lái', badgeClass: 'bg-blue-50 text-blue-700 border-blue-200' },
+  ROLE_USER: { label: 'Khách hàng', badgeClass: 'bg-gray-100 text-gray-700 border-gray-200' },
+};
+
+const KYC_BADGE: Record<string, { label: string; cls: string }> = {
+  VERIFIED: { label: 'Đã xác minh KYC', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+  PENDING: { label: 'Chờ duyệt KYC', cls: 'bg-amber-50 text-amber-800 border-amber-200' },
+  REJECTED: { label: 'Từ chối KYC', cls: 'bg-red-50 text-red-700 border-red-200' },
+};
 
 export default function AdminUsersPage() {
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchKw, setSearchKw] = useState('');
+  const [debouncedKw, setDebouncedKw] = useState('');
   const [selectedRole, setSelectedRole] = useState('ALL');
   const [selectedStatus, setSelectedStatus] = useState('ALL');
+  const [selectedKyc, setSelectedKyc] = useState('ALL');
+  const [page, setPage] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalElements, setTotalElements] = useState(0);
+  const pageSize = 10;
+
   const [togglingId, setTogglingId] = useState<number | null>(null);
+  const [lockTarget, setLockTarget] = useState<User | null>(null);
+  const [kycProcessingId, setKycProcessingId] = useState<number | null>(null);
+  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   useEffect(() => {
-    fetchUsers();
-  }, []);
+    const timer = setTimeout(() => {
+      setDebouncedKw(searchKw);
+      setPage(0);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchKw]);
 
-  const fetchUsers = async () => {
+  const fetchUsers = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await getUsersApi();
-      setUsers(res || []);
+      const res = await getAdminUsersPagedApi({
+        page,
+        size: pageSize,
+        role: selectedRole,
+        q: debouncedKw,
+        enabled: selectedStatus,
+        kyc: selectedKyc,
+      });
+      setUsers(res.data || []);
+      setTotalPages(Math.max(1, res.totalPages || 1));
+      setTotalElements(res.totalElements || 0);
     } catch (err) {
-      console.error('Error fetching admin users:', err);
+      setFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Không thể tải danh sách tài khoản.',
+      });
     } finally {
       setLoading(false);
     }
-  };
+  }, [page, pageSize, selectedRole, debouncedKw, selectedStatus, selectedKyc]);
 
-  const handleToggleUser = async (userId: number) => {
-    setTogglingId(userId);
+  useEffect(() => {
+    void fetchUsers();
+  }, [fetchUsers]);
+
+  const handleUnlockUser = async (user: User) => {
+    setTogglingId(user.id);
+    setFeedback(null);
     try {
-      await toggleUserStatusApi(userId);
-      setUsers((prev) =>
-        prev.map((u) => (u.id === userId ? { ...u, enabled: !u.enabled } : u))
-      );
-    } catch {
-      alert('Không thể thay đổi trạng thái người dùng này.');
+      await toggleUserStatusApi(user.id);
+      setFeedback({ type: 'success', text: `Đã mở khóa tài khoản ${user.fullName || user.username}.` });
+      await fetchUsers();
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Không thể mở khóa tài khoản.',
+      });
     } finally {
       setTogglingId(null);
     }
   };
 
-  const getCleanFullName = (u: User) => {
-    if (u.username === 'buyer_coop' || (u.fullName && u.fullName.includes('?'))) {
-      if (u.username === 'buyer_coop') return 'Nguyễn Thị Minh Hạnh';
-      if (u.username === 'buyer_winmart') return 'Phạm Hoàng Nam';
-      if (u.username === 'buyer_lotte') return 'Lê Trọng Đạt';
+  const handleConfirmLock = async (reason: string) => {
+    if (!lockTarget) return;
+    setTogglingId(lockTarget.id);
+    setFeedback(null);
+    try {
+      await toggleUserStatusApi(lockTarget.id, reason);
+      setFeedback({
+        type: 'success',
+        text: `Đã khóa tài khoản ${lockTarget.fullName || lockTarget.username} và gửi lệnh đăng xuất tức thì qua WebSocket.`,
+      });
+      setLockTarget(null);
+      await fetchUsers();
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Không thể khóa tài khoản.',
+      });
+    } finally {
+      setTogglingId(null);
     }
-    return u.fullName || '—';
   };
 
-  // Bộ lọc tổng hợp (Từ khóa + Loại tài khoản + Trạng thái hoạt động)
-  const filteredUsers = useMemo(() => {
-    return users.filter((u) => {
-      const cleanName = getCleanFullName(u);
-      const kw = searchKw.trim().toLowerCase();
-      const matchesKw =
-        !kw ||
-        cleanName.toLowerCase().includes(kw) ||
-        (u.fullName && u.fullName.toLowerCase().includes(kw)) ||
-        (u.username && u.username.toLowerCase().includes(kw)) ||
-        (u.email && u.email.toLowerCase().includes(kw)) ||
-        (u.phone && u.phone.toLowerCase().includes(kw));
+  const handleKycAction = async (user: User, status: 'VERIFIED' | 'REJECTED') => {
+    let note = '';
+    if (status === 'REJECTED') {
+      const input = window.prompt(`Nhập lý do từ chối hồ sơ KYC của ${user.fullName || user.username}:`, '');
+      if (input === null) return;
+      if (!input.trim()) {
+        alert('Vui lòng nhập lý do từ chối KYC.');
+        return;
+      }
+      note = input.trim();
+    }
+    setKycProcessingId(user.id);
+    setFeedback(null);
+    try {
+      await updateAdminUserKycApi(user.id, status, note);
+      setFeedback({
+        type: 'success',
+        text:
+          status === 'VERIFIED'
+            ? `Đã phê duyệt hồ sơ KYC cho ${user.fullName || user.username}.`
+            : `Đã từ chối hồ sơ KYC của ${user.fullName || user.username}.`,
+      });
+      await fetchUsers();
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Không thể cập nhật trạng thái KYC.',
+      });
+    } finally {
+      setKycProcessingId(null);
+    }
+  };
 
-      const userRoles = u.roles && u.roles.length > 0 ? u.roles : ['ROLE_USER'];
-      const matchesRole =
-        selectedRole === 'ALL' || userRoles.includes(selectedRole);
-
-      const matchesStatus =
-        selectedStatus === 'ALL' ||
-        (selectedStatus === 'ACTIVE' && u.enabled) ||
-        (selectedStatus === 'LOCKED' && !u.enabled);
-
-      return matchesKw && matchesRole && matchesStatus;
-    });
-  }, [users, searchKw, selectedRole, selectedStatus]);
-
-  const renderRoleBadge = (roleName: string) => {
-    const roleConfig: Record<string, { label: string; className: string }> = {
-      ROLE_ADMIN: { label: 'Admin', className: 'bg-amber-100 text-amber-900 border border-amber-300' },
-      ROLE_FARMER: { label: 'Nông trại', className: 'bg-emerald-100 text-emerald-800 border border-emerald-300' },
-      ROLE_BUYER: { label: 'Thương lái', className: 'bg-blue-100 text-blue-800 border border-blue-300' },
-      ROLE_WAREHOUSE_QC: { label: 'QC Trạm', className: 'bg-purple-100 text-purple-800 border border-purple-300' },
-      ROLE_DRIVER: { label: 'Tài xế', className: 'bg-orange-100 text-orange-800 border border-orange-300' },
-      ROLE_ACCOUNTANT: { label: 'Kế toán', className: 'bg-indigo-100 text-indigo-800 border border-indigo-300' },
-      ROLE_USER: { label: 'Khách hàng', className: 'bg-gray-100 text-gray-700 border border-gray-200' },
+  const renderRoleBadge = (role: string) => {
+    const meta = ROLE_LABELS_VI[role] || {
+      label: role.replace('ROLE_', ''),
+      badgeClass: 'bg-gray-100 text-gray-700 border-gray-200',
     };
-    const config = roleConfig[roleName] || { label: roleName, className: 'bg-[#F4F5F1] text-[#2C3E2E]' };
     return (
       <span
-        key={roleName}
-        className={`px-2 py-0.5 rounded text-[11px] font-medium whitespace-nowrap ${config.className}`}
+        key={role}
+        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${meta.badgeClass}`}
       >
-        {config.label}
+        {meta.label}
       </span>
     );
   };
 
   return (
     <div className="space-y-6">
-      {/* Banner Tiêu Đề Người Dùng */}
-      <div className="bg-gradient-to-r from-[#10542C] via-[#1B6D3D] to-[#0A4020] rounded-3xl p-6 sm:p-7 text-white shadow-xl relative overflow-hidden">
-        <div className="absolute right-0 top-0 w-96 h-96 bg-white/5 rounded-full blur-3xl pointer-events-none -mr-20 -mt-20" />
-        <div className="relative z-10">
-          <h2 className="text-2xl sm:text-3xl font-heading font-black tracking-tight text-white flex items-center gap-3">
-            <Users className="w-7 h-7 text-[#8BC34A]" /> Quản Lý Tài Khoản & KYC (Phân Quyền)
-          </h2>
-          <p className="text-xs text-white/80 mt-1">
-            Quản lý tài khoản nông trại, thương lái B2B, kiểm định QC, tài xế vận tải và kiểm soát phân quyền truy cập hệ thống.
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-xl font-bold text-[#10542C] flex items-center gap-2">
+            <Users className="w-6 h-6" />
+            <span>Quản lý Tài khoản, Phân quyền &amp; Xác minh KYC</span>
+          </h1>
+          <p className="text-xs text-gray-500 mt-1">
+            Quản trị toàn bộ tài khoản trên sàn B2B, phê duyệt hồ sơ KYC đối tác và kiểm soát khóa tài khoản thời gian thực.
           </p>
+        </div>
+        <div className="text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-xl">
+          Tổng số tài khoản: <span className="font-bold">{totalElements}</span>
         </div>
       </div>
 
-      {/* Users Table Card */}
-      <div className="bg-white rounded-3xl p-6 border border-[#EAECE8] shadow-xs space-y-4">
-        {/* Thanh Bộ Lọc & Tìm Kiếm Đơn Giản */}
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-          {/* Ô tìm kiếm */}
-          <div className="relative flex-1 max-w-sm">
-            <input
-              type="text"
-              placeholder="Tìm theo họ tên, username, email, SĐT..."
-              value={searchKw}
-              onChange={(e) => setSearchKw(e.target.value)}
-              className="w-full bg-[#F9F9F5] border border-[#E5E7EB] rounded-lg pl-8 pr-8 py-2 text-xs text-[#2C3E2E] focus:outline-none focus:border-[#10542C] transition-colors"
-            />
-            <Search className="w-3.5 h-3.5 text-[#9CA3AF] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            {searchKw && (
-              <button
-                type="button"
-                onClick={() => setSearchKw('')}
-                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-gray-400 hover:text-gray-600 rounded-full"
-                title="Xóa tìm kiếm"
-              >
-                <X className="w-3 h-3" />
-              </button>
-            )}
-          </div>
+      {feedback && (
+        <div
+          className={`px-4 py-3 rounded-xl border text-xs font-medium flex items-center justify-between ${
+            feedback.type === 'success'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              : 'bg-red-50 border-red-200 text-red-800'
+          }`}
+        >
+          <span>{feedback.text}</span>
+          <button
+            type="button"
+            onClick={() => setFeedback(null)}
+            className="text-current opacity-70 hover:opacity-100 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
-          {/* Các nút lọc dropdown đơn giản */}
-          <div className="flex items-center gap-2">
-            <select
-              aria-label="Lọc theo vai trò"
-              value={selectedRole}
-              onChange={(e) => setSelectedRole(e.target.value)}
-              className="bg-[#F9F9F5] border border-[#E5E7EB] rounded-lg px-3 py-2 text-xs text-[#2C3E2E] focus:outline-none focus:border-[#10542C] cursor-pointer"
+      {/* Bộ lọc tìm kiếm & phân quyền */}
+      <div className="bg-white rounded-2xl border border-[#EAECE8] p-4 shadow-xs grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="relative">
+          <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={searchKw}
+            onChange={(e) => setSearchKw(e.target.value)}
+            placeholder="Tìm tên, username, email, công ty..."
+            className="w-full pl-9 pr-8 py-2 rounded-xl border border-gray-200 text-xs focus:outline-none focus:border-[#10542C]"
+          />
+          {searchKw && (
+            <button
+              type="button"
+              onClick={() => setSearchKw('')}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 cursor-pointer"
             >
-              {ROLE_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-
-            <select
-              aria-label="Lọc theo trạng thái"
-              value={selectedStatus}
-              onChange={(e) => setSelectedStatus(e.target.value)}
-              className="bg-[#F9F9F5] border border-[#E5E7EB] rounded-lg px-3 py-2 text-xs text-[#2C3E2E] focus:outline-none focus:border-[#10542C] cursor-pointer"
-            >
-              <option value="ALL">Tất cả trạng thái</option>
-              <option value="ACTIVE">Đang hoạt động</option>
-              <option value="LOCKED">Bị khóa</option>
-            </select>
-          </div>
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
 
-        {/* Thanh đếm kết quả */}
-        <div className="flex items-center justify-between text-xs text-[#6B7280] pt-2 border-t border-[#F0F2ED]">
-          <span>
-            Hiển thị <strong className="text-[#10542C] font-semibold">{filteredUsers.length}</strong> / {users.length} người dùng
-            {selectedRole !== 'ALL' && (
-              <span className="ml-1 text-gray-500">
-                (vai trò: <strong>{ROLE_OPTIONS.find((r) => r.value === selectedRole)?.label}</strong>)
-              </span>
-            )}
-          </span>
-        </div>
+        <select
+          value={selectedRole}
+          onChange={(e) => {
+            setSelectedRole(e.target.value);
+            setPage(0);
+          }}
+          className="px-3 py-2 rounded-xl border border-gray-200 text-xs font-medium bg-white focus:outline-none focus:border-[#10542C]"
+        >
+          {ROLE_OPTIONS.map((opt) => (
+            <option key={opt.value} value={opt.value}>
+              {opt.label}
+            </option>
+          ))}
+        </select>
 
+        <select
+          value={selectedStatus}
+          onChange={(e) => {
+            setSelectedStatus(e.target.value);
+            setPage(0);
+          }}
+          className="px-3 py-2 rounded-xl border border-gray-200 text-xs font-medium bg-white focus:outline-none focus:border-[#10542C]"
+        >
+          <option value="ALL">Tất cả trạng thái</option>
+          <option value="ACTIVE">Đang hoạt động</option>
+          <option value="LOCKED">Đang bị khóa</option>
+        </select>
+
+        <select
+          value={selectedKyc}
+          onChange={(e) => {
+            setSelectedKyc(e.target.value);
+            setPage(0);
+          }}
+          className="px-3 py-2 rounded-xl border border-gray-200 text-xs font-medium bg-white focus:outline-none focus:border-[#10542C]"
+        >
+          <option value="ALL">Tất cả hồ sơ KYC</option>
+          <option value="PENDING">Chờ duyệt KYC</option>
+          <option value="VERIFIED">Đã xác minh KYC</option>
+          <option value="REJECTED">Đã từ chối KYC</option>
+        </select>
+      </div>
+
+      {/* Bảng danh sách tài khoản */}
+      <div className="bg-white rounded-2xl border border-[#EAECE8] shadow-xs overflow-hidden">
         {loading ? (
-          <div className="py-16 text-center text-xs text-[#6B7280] flex flex-col items-center justify-center gap-2">
-            <Loader2 className="w-6 h-6 text-[#10542C] animate-spin" />
-            <span>Đang tải danh sách người dùng...</span>
+          <div className="py-16 flex flex-col items-center justify-center text-gray-500 gap-2">
+            <Loader2 className="w-6 h-6 animate-spin text-[#10542C]" />
+            <span className="text-xs">Đang tải danh sách tài khoản...</span>
           </div>
-        ) : filteredUsers.length === 0 ? (
-          <div className="py-12 text-center text-xs text-[#6B7280] space-y-2">
-            <AlertCircle className="w-8 h-8 text-[#9CA3AF] mx-auto" />
-            <p className="font-bold">Không tìm thấy người dùng phù hợp với điều kiện lọc.</p>
+        ) : users.length === 0 ? (
+          <div className="py-16 text-center text-xs text-gray-500">
+            Không tìm thấy tài khoản nào phù hợp với bộ lọc hiện tại.
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-[#F9F9F5] text-[#2C3E2E] uppercase font-bold text-[11px] border-b border-[#EAECE8]">
-                <tr>
-                  <th className="py-3 px-3">Họ và tên</th>
-                  <th className="py-3 px-3">Username</th>
-                  <th className="py-3 px-3">Email & SĐT</th>
-                  <th className="py-3 px-3">Vai trò phân quyền</th>
-                  <th className="py-3 px-3">Trạng thái</th>
-                  <th className="py-3 px-3 text-right">Thao tác</th>
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-[#F6FAF7] border-b border-[#EAECE8] text-gray-600 uppercase text-[11px]">
+                  <th className="py-3 px-4 font-bold">Tài khoản</th>
+                  <th className="py-3 px-4 font-bold">Liên hệ &amp; Đơn vị</th>
+                  <th className="py-3 px-4 font-bold">Vai trò phân quyền</th>
+                  <th className="py-3 px-4 font-bold">Trạng thái KYC</th>
+                  <th className="py-3 px-4 font-bold">Hoạt động</th>
+                  <th className="py-3 px-4 font-bold text-right">Thao tác</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#F0F2ED]">
-                {filteredUsers.map((u) => (
-                  <tr key={u.id} className="hover:bg-[#F9F9F5]/60 transition-colors">
-                    <td className="py-3 px-3 font-bold text-[#2C3E2E]">
-                      {getCleanFullName(u)}
-                    </td>
-                    <td className="py-3 px-3 font-mono text-[#10542C] font-semibold">
-                      {u.username}
-                    </td>
-                    <td className="py-3 px-3 text-[#6B7280]">
-                      <div>{u.email || '—'}</div>
-                      {u.phone && <div className="text-[11px] text-gray-500 font-mono mt-0.5">{u.phone}</div>}
-                    </td>
-                    <td className="py-3 px-3">
-                      <div className="flex flex-wrap gap-1">
-                        {u.roles && u.roles.length > 0 ? (
-                          u.roles.map((role) => renderRoleBadge(role))
-                        ) : (
-                          renderRoleBadge('ROLE_USER')
+              <tbody className="divide-y divide-gray-100">
+                {users.map((u) => {
+                  const roles = u.roles && u.roles.length > 0 ? u.roles : ['ROLE_USER'];
+                  const isPartner = roles.includes('ROLE_FARMER') || roles.includes('ROLE_BUYER');
+                  const isAdmin = roles.includes('ROLE_ADMIN');
+                  const kycMeta = KYC_BADGE[u.kycStatus || 'PENDING'] || KYC_BADGE.PENDING;
+
+                  return (
+                    <tr key={u.id} className="hover:bg-[#F9FBF9] transition-colors align-top">
+                      <td className="py-3.5 px-4">
+                        <div className="font-bold text-gray-900">{u.fullName || '—'}</div>
+                        <div className="text-[11px] text-gray-500 font-mono">@{u.username}</div>
+                      </td>
+                      <td className="py-3.5 px-4 space-y-0.5">
+                        <div className="text-gray-800">{u.email || '—'}</div>
+                        <div className="text-[11px] text-gray-500">{u.phone || 'Chưa cập nhật SĐT'}</div>
+                        {u.companyName && (
+                          <div className="text-[11px] font-medium text-[#10542C]">{u.companyName}</div>
                         )}
-                      </div>
-                    </td>
-                    <td className="py-3 px-3">
-                      {u.enabled ? (
-                        <span className="text-[#2E7D32] font-medium">Hoạt động</span>
-                      ) : (
-                        <span className="text-[#C62828] font-medium">Bị khóa</span>
-                      )}
-                    </td>
-                    <td className="py-3 px-3 text-right">
-                      <button
-                        type="button"
-                        disabled={togglingId === u.id || u.username === 'admin'}
-                        onClick={() => handleToggleUser(u.id)}
-                        className={`text-xs font-bold px-3 py-1 rounded-lg transition-colors cursor-pointer ${
-                          u.username === 'admin'
-                            ? 'text-gray-400 cursor-not-allowed'
-                            : u.enabled
-                            ? 'text-rose-600 hover:bg-rose-50 border border-rose-200'
-                            : 'text-[#10542C] hover:bg-[#EAF5E9] border border-[#CDE5CB]'
-                        }`}
-                        title={u.username === 'admin' ? 'Không thể khóa Root Admin' : ''}
-                      >
-                        {togglingId === u.id ? (
-                          <Loader2 className="w-3 h-3 animate-spin inline" />
-                        ) : u.enabled ? (
-                          'Khóa'
-                        ) : (
-                          'Mở khóa'
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <div className="flex flex-wrap gap-1">{roles.map(renderRoleBadge)}</div>
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <span
+                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${kycMeta.cls}`}
+                        >
+                          <ShieldCheck className="w-3 h-3" />
+                          {kycMeta.label}
+                        </span>
+                        {u.kycNote && (
+                          <p className="text-[11px] text-gray-500 mt-1 max-w-[200px]">{u.kycNote}</p>
                         )}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                      <td className="py-3.5 px-4">
+                        {u.enabled ? (
+                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            Đang hoạt động
+                          </span>
+                        ) : (
+                          <div>
+                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-red-50 text-red-700 border border-red-200">
+                              Đã bị khóa
+                            </span>
+                            {u.lockReason && (
+                              <p className="text-[11px] text-red-600 mt-1 max-w-[210px]">
+                                Lý do: {u.lockReason}
+                              </p>
+                            )}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-3.5 px-4 text-right">
+                        <div className="inline-flex flex-wrap justify-end gap-1.5">
+                          {isPartner && u.kycStatus !== 'VERIFIED' && (
+                            <button
+                              type="button"
+                              disabled={kycProcessingId === u.id}
+                              onClick={() => void handleKycAction(u, 'VERIFIED')}
+                              className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              Duyệt KYC
+                            </button>
+                          )}
+                          {isPartner && u.kycStatus === 'PENDING' && (
+                            <button
+                              type="button"
+                              disabled={kycProcessingId === u.id}
+                              onClick={() => void handleKycAction(u, 'REJECTED')}
+                              className="px-2.5 py-1.5 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                            >
+                              <XCircle className="w-3.5 h-3.5" />
+                              Từ chối
+                            </button>
+                          )}
+                          {!isAdmin &&
+                            (u.enabled ? (
+                              <button
+                                type="button"
+                                disabled={togglingId === u.id}
+                                onClick={() => setLockTarget(u)}
+                                className="px-2.5 py-1.5 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                              >
+                                <Lock className="w-3.5 h-3.5" />
+                                Khóa tài khoản
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={togglingId === u.id}
+                                onClick={() => void handleUnlockUser(u)}
+                                className="px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                              >
+                                <Unlock className="w-3.5 h-3.5" />
+                                Mở khóa
+                              </button>
+                            ))}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
         )}
+
+        {/* Thanh phân trang */}
+        {totalPages > 1 && (
+          <div className="px-4 py-3 border-t border-gray-100 flex items-center justify-between text-xs text-gray-600 bg-[#FDFDFB]">
+            <span>
+              Trang <strong className="text-gray-900">{page + 1}</strong> / {totalPages} ({totalElements} tài khoản)
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={page === 0}
+                onClick={() => setPage((p) => Math.max(0, p - 1))}
+                className="px-2.5 py-1.5 rounded-lg border border-gray-200 hover:bg-gray-50 disabled:opacity-40 cursor-pointer flex items-center gap-1"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+                Trước
+              </button>
+              <button
+                type="button"
+                disabled={page + 1 >= totalPages}
+                onClick={() => setPage((p) => p + 1)}
+                className="px-2.5 py-1.5 rounded-lg border border-gray-200 hover:bg-gray-50 disabled:opacity-40 cursor-pointer flex items-center gap-1"
+              >
+                Sau
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
       </div>
+
+      <LockAccountModal
+        isOpen={Boolean(lockTarget)}
+        accountName={lockTarget?.fullName || lockTarget?.username || ''}
+        username={lockTarget?.username}
+        submitting={Boolean(lockTarget && togglingId === lockTarget.id)}
+        onClose={() => setLockTarget(null)}
+        onConfirm={(reason) => void handleConfirmLock(reason)}
+      />
     </div>
   );
 }

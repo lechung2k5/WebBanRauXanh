@@ -125,4 +125,20 @@ public class B2bRealtimeService {
             log.warn("Failed to send WebSocket procurement notification", e);
         }
     }
+
+    public void notifyUserAccountLocked(Long userId, String reason) {
+        if (userId == null) return;
+        try {
+            Map<String, Object> payload = new HashMap<>();
+            payload.put("action", "ACCOUNT_LOCKED");
+            payload.put("userId", userId);
+            payload.put("reason", reason != null && !reason.isBlank() ? reason.trim() : "Tài khoản đã bị khóa bởi quản trị viên.");
+            payload.put("message", "Tài khoản của bạn đã bị khóa.");
+            payload.put("timestamp", System.currentTimeMillis());
+            messagingTemplate.convertAndSend("/topic/auth/user/" + userId, payload);
+            log.info("B2B Realtime: Sent ACCOUNT_LOCKED to /topic/auth/user/{}", userId);
+        } catch (Exception e) {
+            log.warn("Failed to send WebSocket ACCOUNT_LOCKED notification", e);
+        }
+    }
 }

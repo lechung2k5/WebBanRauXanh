@@ -246,7 +246,7 @@ export function Module2HarvestLots({ activeTab = 'lots' }: Module2HarvestLotsPro
     imageUrl: 'https://images.unsplash.com/photo-1540420773420-3366772f4999?w=600&auto=format&fit=crop&q=80',
     shippingMethod: 'CROSS_DOCKING_HUB',
     estimatedShippingFee: 0,
-    warehouseLocation: 'Trạm Lạnh Cross-docking Đức Trọng, Lâm Đồng - Buồng Lạnh A1 (0°C - 4°C)',
+    warehouseLocation: 'Trạm Lạnh Đức Trọng, Lâm Đồng',
     region: 'Tây Nguyên & Lâm Đồng',
     auditNote: 'Đạt chuẩn kiểm định VietGAP',
     tierPricing: [
@@ -752,7 +752,7 @@ export function Module2HarvestLots({ activeTab = 'lots' }: Module2HarvestLotsPro
       imageUrl: 'https://images.unsplash.com/photo-1540420773420-3366772f4999?w=600&auto=format&fit=crop&q=80',
       shippingMethod: 'CROSS_DOCKING_HUB',
       estimatedShippingFee: 0,
-      warehouseLocation: 'Trạm Lạnh Cross-docking Đức Trọng, Lâm Đồng - Buồng Lạnh A1 (0°C - 4°C)',
+      warehouseLocation: 'Trạm Lạnh Đức Trọng, Lâm Đồng',
       region: 'Tây Nguyên & Lâm Đồng',
       auditNote: 'Đạt chuẩn kiểm định VietGAP',
       tierPricing: [
@@ -808,7 +808,7 @@ export function Module2HarvestLots({ activeTab = 'lots' }: Module2HarvestLotsPro
       imageUrl: lot.imageUrl || '',
       shippingMethod: resolvedMethod,
       estimatedShippingFee: lot.estimatedShippingFee || 0,
-      warehouseLocation: lot.warehouseLocation || (lot as any).hubLocation || 'Trạm Lạnh Cross-docking Đức Trọng, Lâm Đồng - Buồng Lạnh A1 (0°C - 4°C)',
+      warehouseLocation: lot.warehouseLocation || (lot as any).hubLocation || 'Trạm Lạnh Đức Trọng, Lâm Đồng',
       region: lot.region || 'Tây Nguyên & Lâm Đồng',
       auditNote: lot.auditNote || '',
       tierPricing: parsedTiers.length > 0 ? parsedTiers : [{ minKg: 200, price: basePrice }],
@@ -986,7 +986,7 @@ export function Module2HarvestLots({ activeTab = 'lots' }: Module2HarvestLotsPro
       shippingMethod: lotForm.shippingMethod,
       estimatedShippingFee: logisticsEstimates[lotForm.shippingMethod]?.estimatedFee || 0,
       warehouseLocation:
-        lotForm.warehouseLocation || 'Trạm Lạnh Cross-docking Đức Trọng, Lâm Đồng - Buồng Lạnh A1 (0°C - 4°C)',
+        lotForm.warehouseLocation || 'Trạm Lạnh Đức Trọng, Lâm Đồng',
       region: lotForm.region || 'Tây Nguyên & Lâm Đồng',
       auditNote: lotForm.auditNote || 'Đạt chuẩn kiểm định VietGAP',
     };

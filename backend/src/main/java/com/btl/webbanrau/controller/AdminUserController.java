@@ -24,6 +24,7 @@ public class AdminUserController {
     private final PasswordEncoder encoder;
     private final MailService mail;
     private final AuthAuditRepository audit;
+    private final B2bRealtimeService realtime;
     @GetMapping public Object list(@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size,
                                   @RequestParam(defaultValue="") String role,@RequestParam(defaultValue="") String q,
                                   @RequestParam(required=false) Boolean enabled,@RequestParam(defaultValue="") String kyc) {
@@ -35,8 +36,22 @@ public class AdminUserController {
         return ApiResponse.success(Map.of("data",matched.subList(start,Math.min(start+limit,matched.size())).stream().map(TokenService::view).toList(),"totalElements",matched.size(),"totalPages",(matched.size()+limit-1)/limit,"currentPage",Math.max(0,page)));
     }
     @GetMapping("/{id}") public Object detail(@PathVariable Long id) { return ApiResponse.success(tokens.viewUser(find(id))); }
-    @PatchMapping("/{id}/toggle-status") @Transactional public Object toggle(@PathVariable Long id) {
-        User u=find(id); protectAdmin(u);u.setEnabled(!u.isEnabled());tokens.revoke(u);audit.save(new AuthAudit(AuthService.current().getId(),id,"TOGGLE_STATUS"));return ApiResponse.success(tokens.viewUser(u));
+    @PatchMapping("/{id}/toggle-status") @Transactional public Object toggle(@PathVariable Long id, @RequestBody(required = false) AuthRequests.ToggleLock req) {
+        User u = find(id);
+        protectAdmin(u);
+        boolean nextEnabled = !u.isEnabled();
+        String reason = (req != null && req.reason() != null && !req.reason().isBlank()) ? req.reason().trim() : null;
+        if (!nextEnabled && reason == null) {
+            reason = "Tài khoản bị khóa bởi quản trị viên.";
+        }
+        u.setEnabled(nextEnabled);
+        u.setLockReason(nextEnabled ? null : reason);
+        tokens.revoke(u);
+        audit.save(new AuthAudit(AuthService.current().getId(), id, nextEnabled ? "UNLOCK_ACCOUNT" : "LOCK_ACCOUNT"));
+        if (!nextEnabled) {
+            realtime.notifyUserAccountLocked(u.getId(), reason);
+        }
+        return ApiResponse.success(tokens.viewUser(u));
     }
     @PostMapping("/{id}/revoke-sessions") @Transactional public Object revoke(@PathVariable Long id) {
         User u=find(id);tokens.revoke(u);audit.save(new AuthAudit(AuthService.current().getId(),id,"REVOKE_SESSIONS"));return ApiResponse.success("Đã thu hồi phiên",null);

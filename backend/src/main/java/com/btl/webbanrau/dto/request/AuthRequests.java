@@ -17,6 +17,7 @@ public final class AuthRequests {
                             @NotBlank @Size(max=100) String fullName, @NotBlank String role) {}
     public record Kyc(@NotBlank String status, @Size(max=255) String note) {}
     public record RoleChange(@NotBlank String role) {}
+    public record ToggleLock(@Size(max=500) String reason) {}
     public record Profile(@NotBlank @Size(max=150) String companyName, @Size(max=50) String taxCode,
                           boolean isHouseholdFarmer, @Size(max=50) String bankAccountNo,
                           @Size(max=50) String bankName, @Size(max=255) String warehouseAddress,

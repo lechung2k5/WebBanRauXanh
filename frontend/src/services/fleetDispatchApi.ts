@@ -149,6 +149,8 @@ export interface FleetDriverDto {
   username?: string;
   email?: string;
   userId?: number;
+  accountEnabled?: boolean;
+  lockReason?: string;
 }
 
 export interface WaitingLotDto {
@@ -303,6 +305,23 @@ export const fleetDispatchApi = {
     const qs = params.toString();
     return api<FleetDriverDto[]>(`admin/dispatch/drivers${qs ? `?${qs}` : ''}`);
   },
+  getDriversPaged: (params: { warehouseId?: number; role?: string; q?: string; page?: number; size?: number }) => {
+    const qs = new URLSearchParams();
+    if (params.warehouseId !== undefined && params.warehouseId !== null) qs.set('warehouseId', String(params.warehouseId));
+    if (params.role && params.role !== 'ALL') qs.set('role', params.role);
+    if (params.q?.trim()) qs.set('q', params.q.trim());
+    qs.set('page', String(params.page ?? 0));
+    qs.set('size', String(params.size ?? 10));
+    return api<{ data: FleetDriverDto[]; totalElements: number; totalPages: number; currentPage: number }>(
+      `admin/dispatch/drivers/paged?${qs.toString()}`
+    );
+  },
+  toggleDriverLock: (id: number, reason?: string) =>
+    api<{ driverId: number; userId: number; accountEnabled: boolean; lockReason?: string }>(
+      `admin/dispatch/drivers/${id}/toggle-lock`,
+      'PATCH',
+      reason ? { reason } : {}
+    ),
   createDriver: (data: any) =>
     api<FleetDriverDto>('admin/dispatch/drivers', 'POST', data),
   updateDriver: (id: number, data: any) =>

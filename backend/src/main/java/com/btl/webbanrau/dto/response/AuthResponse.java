@@ -20,6 +20,7 @@ public class AuthResponse {
     private List<String> roles;
     private Long assignedHubId;
     private boolean enabled;
+    private String lockReason;
     private boolean emailVerified;
     private String companyName;
     private String taxCode;

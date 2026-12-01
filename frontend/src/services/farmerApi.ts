@@ -525,7 +525,7 @@ export const createHarvestLotApi = async (lotData: {
     reqTempMin: minTemp,
     reqTempMax: maxTemp,
     hubLocation: lotData.hubLocation || 'Trạm Lạnh Cross-docking Đức Trọng, Lâm Đồng',
-    warehouseLocation: lotData.hubLocation || 'Trạm Trung Chuyển Đức Trọng - Buồng Lạnh A1',
+    warehouseLocation: lotData.hubLocation || 'Trạm Lạnh Đức Trọng, Lâm Đồng',
     status: 'PENDING_APPROVAL',
     auditNote: 'Lô nông sản do nông dân đăng ký, đang chờ Quản trị viên xét duyệt & bổ sung thông số.',
     shippingMethod: (lotData.shippingMethod as any) || 'CROSS_DOCKING_HUB',

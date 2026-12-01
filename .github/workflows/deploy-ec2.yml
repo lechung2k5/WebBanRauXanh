@@ -1,0 +1,42 @@
+name: Deploy Backend to AWS EC2
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'backend/**'
+      - 'docker-compose.prod.yml'
+      - '.github/workflows/deploy-ec2.yml'
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy updated backend via SSH to AWS EC2
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          command_timeout: 10m
+          script: |
+            set -e
+            cd ~/honafresh
+            git fetch origin main
+            git reset --hard origin/main
+            docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build backend
+            for i in $(seq 1 18); do
+              STATUS=$(docker inspect -f '{{.State.Health.Status}}' honafresh_backend_prod || echo "starting")
+              echo "Backend healthcheck ($i/18): $STATUS"
+              if [ "$STATUS" = "healthy" ]; then
+                curl -sf http://localhost:8080/api/v1/categories >/dev/null
+                echo "Deploy Backend EC2 thanh cong!"
+                exit 0
+              fi
+              sleep 5
+            done
+            echo "Backend chua healthy kip thoi gian cho, vui long kiem tra docker logs."
+            docker logs --tail 30 honafresh_backend_prod
+            exit 1

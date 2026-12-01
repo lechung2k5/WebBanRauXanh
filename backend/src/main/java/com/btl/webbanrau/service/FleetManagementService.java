@@ -2,11 +2,13 @@ package com.btl.webbanrau.service;
 
 import com.btl.webbanrau.dto.request.FleetDriverRequest;
 import com.btl.webbanrau.dto.request.FleetVehicleRequest;
+import com.btl.webbanrau.model.AuthAudit;
 import com.btl.webbanrau.model.FleetDriver;
 import com.btl.webbanrau.model.FleetVehicle;
 import com.btl.webbanrau.model.Role;
 import com.btl.webbanrau.model.User;
 import com.btl.webbanrau.model.WarehouseHub;
+import com.btl.webbanrau.repository.AuthAuditRepository;
 import com.btl.webbanrau.repository.FleetDriverRepository;
 import com.btl.webbanrau.repository.FleetVehicleRepository;
 import com.btl.webbanrau.repository.RoleRepository;
@@ -19,8 +21,11 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 @Service
@@ -35,6 +40,9 @@ public class FleetManagementService {
     private final RoleRepository roleRepository;
     private final PasswordEncoder passwordEncoder;
     private final JdbcTemplate jdbcTemplate;
+    private final TokenService tokenService;
+    private final B2bRealtimeService b2bRealtimeService;
+    private final AuthAuditRepository authAuditRepository;
 
     // --- HUBS ---
     public List<WarehouseHub> getAllHubs() {
@@ -112,6 +120,96 @@ public class FleetManagementService {
             }
             return true;
         }).toList();
+    }
+
+    public Map<String, Object> getStaffPaged(Long hubId, String role, String q, int page, int size) {
+        List<FleetDriver> base = getStaff(hubId, role);
+        String kw = q != null ? q.trim().toLowerCase(Locale.ROOT) : "";
+        List<FleetDriver> filtered = kw.isEmpty() ? base : base.stream().filter(d -> {
+            String hay = (String.valueOf(d.getFullName()) + " " + String.valueOf(d.getDriverCode()) + " "
+                    + String.valueOf(d.getPhone()) + " " + String.valueOf(d.getUsername())).toLowerCase(Locale.ROOT);
+            return hay.contains(kw);
+        }).toList();
+
+        int limit = Math.max(1, Math.min(size, 100));
+        int safePage = Math.max(0, page);
+        int start = Math.min(filtered.size(), safePage * limit);
+        int end = Math.min(filtered.size(), start + limit);
+        List<FleetDriver> slice = filtered.subList(start, end);
+
+        List<Long> userIds = slice.stream().map(FleetDriver::getUserId).filter(id -> id != null).toList();
+        Map<Long, User> userMap = new HashMap<>();
+        if (!userIds.isEmpty()) {
+            userRepository.findAllById(userIds).forEach(u -> userMap.put(u.getId(), u));
+        }
+
+        List<Map<String, Object>> items = slice.stream().map(d -> {
+            Map<String, Object> m = new HashMap<>();
+            m.put("id", d.getId());
+            m.put("warehouseId", d.getWarehouseId());
+            m.put("driverCode", d.getDriverCode());
+            m.put("fullName", d.getFullName());
+            m.put("phone", d.getPhone());
+            m.put("licenseNumber", d.getLicenseNumber());
+            m.put("licenseClass", d.getLicenseClass());
+            m.put("status", d.getStatus());
+            m.put("experienceYears", d.getExperienceYears());
+            m.put("username", d.getUsername());
+            m.put("email", d.getEmail());
+            m.put("userId", d.getUserId());
+            User u = d.getUserId() != null ? userMap.get(d.getUserId()) : null;
+            m.put("accountEnabled", u == null || u.isEnabled());
+            m.put("lockReason", u != null ? u.getLockReason() : null);
+            return m;
+        }).toList();
+
+        Map<String, Object> res = new HashMap<>();
+        res.put("data", items);
+        res.put("totalElements", filtered.size());
+        res.put("totalPages", Math.max(1, (filtered.size() + limit - 1) / limit));
+        res.put("currentPage", safePage);
+        return res;
+    }
+
+    @Transactional
+    public Map<String, Object> toggleStaffAccountLock(Long driverId, Long actorUserId, Long restrictHubId, String reason) {
+        FleetDriver driver = fleetDriverRepository.findById(driverId)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy nhân viên với ID: " + driverId));
+        if (restrictHubId != null && !restrictHubId.equals(driver.getWarehouseId())) {
+            throw new AuthException(403, "FORBIDDEN_HUB", "Bạn chỉ có quyền thao tác với nhân viên thuộc kho mình quản lý.");
+        }
+        User u = driver.getUserId() != null
+                ? userRepository.findById(driver.getUserId()).orElse(null)
+                : (driver.getUsername() != null ? userRepository.findByUsername(driver.getUsername()).orElse(null) : null);
+        if (u == null) {
+            throw new IllegalArgumentException("Nhân viên này chưa được liên kết tài khoản đăng nhập.");
+        }
+        if (AuthService.has(u, "ADMIN") || AuthService.has(u, "WAREHOUSE_MANAGER") || AuthService.has(u, "FARMER") || AuthService.has(u, "BUYER")) {
+            throw new AuthException(403, "FORBIDDEN_ROLE", "Quản lý kho chỉ được khóa/mở khóa tài khoản Kế toán, Nhân viên QC/Kho và Tài xế.");
+        }
+        boolean nextEnabled = !u.isEnabled();
+        String finalReason = (reason != null && !reason.isBlank()) ? reason.trim() : "Tài khoản bị khóa bởi Quản lý kho.";
+        u.setEnabled(nextEnabled);
+        u.setLockReason(nextEnabled ? null : finalReason);
+        userRepository.save(u);
+        tokenService.revoke(u);
+        if (actorUserId != null) {
+            authAuditRepository.save(new AuthAudit(actorUserId, u.getId(), nextEnabled ? "UNLOCK_STAFF" : "LOCK_STAFF"));
+        }
+        if (!nextEnabled) {
+            b2bRealtimeService.notifyUserAccountLocked(u.getId(), finalReason);
+        }
+        Map<String, Object> res = new HashMap<>();
+        res.put("driverId", driver.getId());
+        res.put("userId", u.getId());
+        res.put("accountEnabled", u.isEnabled());
+        res.put("lockReason", u.getLockReason());
+        return res;
+    }
+
+    public FleetDriver getDriverById(Long id) {
+        return fleetDriverRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy nhân viên với ID: " + id));
     }
 
     public List<FleetDriver> getAvailableDriversByHub(Long hubId) {

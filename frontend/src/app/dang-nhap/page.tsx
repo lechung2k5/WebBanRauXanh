@@ -9,6 +9,7 @@ import { portalFor } from '@/services/auth';
 
 export default function LoginPage() {
   const [isNativeMobile, setIsNativeMobile] = useState(false);
+  const [lockedReason, setLockedReason] = useState<string | null>(null);
   const { currentUser, authLoading } = useApp();
   const router = useRouter();
 
@@ -17,6 +18,11 @@ export default function LoginPage() {
       const cap = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
       const isCap = Boolean(cap && (typeof cap.isNativePlatform !== 'function' || cap.isNativePlatform()));
       setIsNativeMobile(isCap);
+      const savedReason = sessionStorage.getItem('hona_account_locked_reason');
+      if (savedReason) {
+        setLockedReason(savedReason);
+        sessionStorage.removeItem('hona_account_locked_reason');
+      }
     }
   }, []);
 
@@ -51,6 +57,14 @@ export default function LoginPage() {
 
       {/* Form card */}
       <div className="max-w-[520px] w-full mx-auto space-y-4">
+        {lockedReason && (
+          <div className="rounded-2xl border border-red-300 bg-red-50 px-5 py-4 text-sm text-red-900 shadow-xs">
+            <p className="font-bold text-red-800">Tài khoản của bạn đã bị khóa và tự động đăng xuất</p>
+            <p className="mt-1 text-xs leading-relaxed">
+              <span className="font-semibold">Lý do:</span> {lockedReason}
+            </p>
+          </div>
+        )}
         <section className="bg-white rounded-2xl border border-gray-200/80 px-7 py-8 shadow-[0_8px_32px_rgba(16,84,44,0.08)]">
           <AuthForm initialMode="login" />
         </section>

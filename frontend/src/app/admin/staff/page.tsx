@@ -1,6 +1,9 @@
 'use client';
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { usePathname } from 'next/navigation';
+import { useApp } from '@/context/AppContext';
+import LockAccountModal from '@/components/admin/LockAccountModal';
 import {
   UserCog,
   Truck,
@@ -16,6 +19,10 @@ import {
   Award,
   X,
   AlertTriangle,
+  Lock,
+  Unlock,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import {
   fleetDispatchApi,
@@ -86,6 +93,25 @@ const ROLE_META: Record<
 };
 
 export default function AdminStaffPage() {
+  const pathname = usePathname();
+  const { currentUser } = useApp();
+  const isManagerScope = Boolean(
+    pathname?.startsWith('/manager') ||
+      (currentUser?.roles?.includes('ROLE_WAREHOUSE_MANAGER') && !currentUser?.roles?.includes('ROLE_ADMIN'))
+  );
+
+  const managerHubId = useMemo(() => {
+    if (!isManagerScope) return null;
+    if (currentUser?.assignedHubId) return Number(currentUser.assignedHubId);
+    const uname = (currentUser?.username || '').toLowerCase();
+    if (uname.includes('cuchi')) return 1;
+    if (uname.includes('ductrong')) return 2;
+    if (uname.includes('caibe')) return 3;
+    if (uname.includes('buonho')) return 4;
+    if (uname.includes('hanoi')) return 5;
+    return 2;
+  }, [isManagerScope, currentUser?.assignedHubId, currentUser?.username]);
+
   const [hubs] = useState<WarehouseHubDto[]>(DEFAULT_OFFICIAL_HUBS);
   const [selectedHubId, setSelectedHubId] = useState<number>(() => {
     if (typeof window !== 'undefined') {
@@ -95,7 +121,20 @@ export default function AdminStaffPage() {
     return 2;
   });
 
+  useEffect(() => {
+    if (managerHubId !== null && selectedHubId !== managerHubId) {
+      setSelectedHubId(managerHubId);
+    }
+  }, [managerHubId, selectedHubId]);
+
   const [staffList, setStaffList] = useState<FleetDriverDto[]>([]);
+  const [pagedStaff, setPagedStaff] = useState<FleetDriverDto[]>([]);
+  const [page, setPage] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalElements, setTotalElements] = useState(0);
+  const pageSize = 9;
+  const [lockTarget, setLockTarget] = useState<FleetDriverDto | null>(null);
+  const [lockingStaff, setLockingStaff] = useState(false);
   const [loading, setLoading] = useState(true);
   const [roleFilter, setRoleFilter] = useState<'ALL' | StaffRole>('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'AVAILABLE' | 'BUSY' | 'OFF_DUTY'>('ALL');
@@ -142,16 +181,38 @@ export default function AdminStaffPage() {
   const loadStaff = useCallback(async (hubId: number) => {
     setLoading(true);
     try {
-      const data = await fleetDispatchApi.getDrivers(hubId).catch(() => []);
-      setStaffList(Array.isArray(data) ? data : []);
+      const [allRes, pagedRes] = await Promise.all([
+        fleetDispatchApi.getDrivers(hubId).catch(() => []),
+        fleetDispatchApi
+          .getDriversPaged({
+            warehouseId: hubId,
+            role: roleFilter === 'ALL' ? undefined : roleFilter,
+            q: searchQuery,
+            page,
+            size: pageSize,
+          })
+          .catch(() => null),
+      ]);
+      setStaffList(Array.isArray(allRes) ? allRes : []);
+      if (pagedRes && Array.isArray(pagedRes.data)) {
+        setPagedStaff(pagedRes.data);
+        setTotalPages(Math.max(1, pagedRes.totalPages || 1));
+        setTotalElements(pagedRes.totalElements || 0);
+      } else {
+        const list = Array.isArray(allRes) ? allRes : [];
+        setPagedStaff(list.slice(page * pageSize, (page + 1) * pageSize));
+        setTotalPages(Math.max(1, Math.ceil(list.length / pageSize)));
+        setTotalElements(list.length);
+      }
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [roleFilter, searchQuery, page, pageSize]);
 
   useEffect(() => {
-    void loadStaff(selectedHubId);
-  }, [selectedHubId, loadStaff]);
+    const effectiveHub = managerHubId ?? selectedHubId;
+    void loadStaff(effectiveHub);
+  }, [selectedHubId, managerHubId, loadStaff]);
 
   const currentHub = useMemo(
     () => hubs.find((h) => h.id === selectedHubId) || hubs[0],
@@ -340,17 +401,24 @@ export default function AdminStaffPage() {
         <div className="flex flex-wrap items-center gap-2.5">
           <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5">
             <Warehouse className="w-4 h-4 text-[#10542C]" />
-            <select
-              value={selectedHubId}
-              onChange={(e) => handleHubSelectChange(Number(e.target.value))}
-              className="bg-transparent text-xs font-bold text-slate-800 focus:outline-none cursor-pointer"
-            >
-              {hubs.map((h) => (
-                <option key={h.id} value={h.id}>
-                  {h.hubName}
-                </option>
-              ))}
-            </select>
+            {isManagerScope ? (
+              <span className="text-xs font-bold text-[#10542C]">{currentHub.hubName} (Kho phụ trách)</span>
+            ) : (
+              <select
+                value={selectedHubId}
+                onChange={(e) => {
+                  setPage(0);
+                  handleHubSelectChange(Number(e.target.value));
+                }}
+                className="bg-transparent text-xs font-bold text-slate-800 focus:outline-none cursor-pointer"
+              >
+                {hubs.map((h) => (
+                  <option key={h.id} value={h.id}>
+                    {h.hubName}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
 
           <button
@@ -405,7 +473,10 @@ export default function AdminStaffPage() {
               <button
                 key={tab.key}
                 type="button"
-                onClick={() => setRoleFilter(tab.key)}
+                onClick={() => {
+                  setRoleFilter(tab.key);
+                  setPage(0);
+                }}
                 className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
                   roleFilter === tab.key ? 'bg-white text-[#10542C] shadow-2xs' : 'text-slate-600 hover:text-slate-900'
                 }`}
@@ -432,7 +503,10 @@ export default function AdminStaffPage() {
           <input
             type="text"
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              setPage(0);
+            }}
             placeholder="Tìm theo tên, mã NV, SĐT..."
             className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-[#10542C]"
           />
@@ -445,7 +519,7 @@ export default function AdminStaffPage() {
           <RotateCw className="w-7 h-7 text-[#10542C] animate-spin" />
           <span className="text-xs font-bold text-slate-500">Đang tải danh sách nhân sự kho...</span>
         </div>
-      ) : filteredStaff.length === 0 ? (
+      ) : pagedStaff.length === 0 ? (
         <div className="bg-white rounded-3xl p-12 border border-slate-200 text-center space-y-3">
           <p className="text-sm font-bold text-slate-700">Chưa có nhân viên nào phù hợp với bộ lọc.</p>
           <button
@@ -458,8 +532,15 @@ export default function AdminStaffPage() {
           </button>
         </div>
       ) : (
+        <>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filteredStaff.map((s) => {
+          {pagedStaff
+            .filter((s) => {
+              if (statusFilter === 'ALL') return true;
+              if (statusFilter === 'BUSY') return s.status === 'ASSIGNED' || s.status === 'ON_TRIP';
+              return s.status === statusFilter;
+            })
+            .map((s) => {
             const role = getStaffRole(s.licenseClass);
             const meta = ROLE_META[role];
             const isAvail = s.status === 'AVAILABLE';
@@ -553,6 +634,37 @@ export default function AdminStaffPage() {
                   </button>
 
                   <div className="flex items-center gap-1.5">
+                    {s.userId && (
+                      s.accountEnabled === false ? (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await fleetDispatchApi.toggleDriverLock(s.id);
+                              showToast(`Đã mở khóa tài khoản ${s.fullName}`);
+                              void loadStaff(managerHubId ?? selectedHubId);
+                            } catch (err) {
+                              showToast(err instanceof Error ? err.message : 'Không thể mở khóa tài khoản');
+                            }
+                          }}
+                          className="px-2 py-1.5 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                          title="Mở khóa tài khoản"
+                        >
+                          <Unlock className="w-3.5 h-3.5" />
+                          Mở khóa
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setLockTarget(s)}
+                          className="px-2 py-1.5 rounded-xl border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                          title="Khóa tài khoản nhân viên"
+                        >
+                          <Lock className="w-3.5 h-3.5" />
+                          Khóa
+                        </button>
+                      )
+                    )}
                     <button
                       type="button"
                       onClick={() => openEditModal(s)}
@@ -572,11 +684,69 @@ export default function AdminStaffPage() {
                     </button>
                   </div>
                 </div>
+                {s.accountEnabled === false && (
+                  <div className="mt-2 rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-[11px] text-red-700">
+                    <strong>Tài khoản đang bị khóa</strong>
+                    {s.lockReason ? `: ${s.lockReason}` : ''}
+                  </div>
+                )}
               </div>
             );
           })}
         </div>
+
+        {/* Thanh phân trang nhân sự kho */}
+        {totalPages > 1 && (
+          <div className="bg-white rounded-2xl border border-slate-200/80 px-4 py-3 flex items-center justify-between text-xs text-slate-600">
+            <span>
+              Trang <strong className="text-slate-900">{page + 1}</strong> / {totalPages} ({totalElements} nhân sự)
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={page === 0}
+                onClick={() => setPage((p) => Math.max(0, p - 1))}
+                className="px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-40 cursor-pointer flex items-center gap-1"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+                Trước
+              </button>
+              <button
+                type="button"
+                disabled={page + 1 >= totalPages}
+                onClick={() => setPage((p) => p + 1)}
+                className="px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-40 cursor-pointer flex items-center gap-1"
+              >
+                Sau
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+        </>
       )}
+
+      <LockAccountModal
+        isOpen={Boolean(lockTarget)}
+        accountName={lockTarget?.fullName || ''}
+        username={lockTarget?.username}
+        submitting={lockingStaff}
+        onClose={() => setLockTarget(null)}
+        onConfirm={async (reason) => {
+          if (!lockTarget) return;
+          setLockingStaff(true);
+          try {
+            await fleetDispatchApi.toggleDriverLock(lockTarget.id, reason);
+            showToast(`Đã khóa tài khoản ${lockTarget.fullName} và đăng xuất thiết bị qua WebSocket.`);
+            setLockTarget(null);
+            await loadStaff(managerHubId ?? selectedHubId);
+          } catch (err) {
+            showToast(err instanceof Error ? err.message : 'Không thể khóa tài khoản nhân viên');
+          } finally {
+            setLockingStaff(false);
+          }
+        }}
+      />
 
       {/* Modal Thêm / Sửa Nhân Viên */}
       {formOpen && (
@@ -626,8 +796,9 @@ export default function AdminStaffPage() {
                 <label className="font-bold text-slate-700 block mb-1">Kho / Trạm công tác *</label>
                 <select
                   value={formWarehouseId}
+                  disabled={isManagerScope}
                   onChange={(e) => setFormWarehouseId(Number(e.target.value))}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white font-semibold"
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white font-semibold disabled:bg-slate-100 disabled:text-slate-600"
                 >
                   {hubs.map((h) => (
                     <option key={h.id} value={h.id}>

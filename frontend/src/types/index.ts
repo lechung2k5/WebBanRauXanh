@@ -6,8 +6,16 @@ export interface User {
   phone?: string;
   address?: string;
   enabled: boolean;
+  lockReason?: string;
   roles: string[];
   assignedHubId?: number;
+  kycStatus?: string;
+  kycNote?: string;
+  emailVerified?: boolean;
+  companyName?: string;
+  taxCode?: string;
+  warehouseAddress?: string;
+  pucCode?: string;
 }
 
 export interface AuthResponse {
@@ -18,6 +26,7 @@ export interface AuthResponse {
   phone?: string;
   address?: string;
   enabled: boolean;
+  lockReason?: string;
   roles: string[];
   assignedHubId?: number;
   emailVerified: boolean;

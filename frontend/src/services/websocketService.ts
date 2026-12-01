@@ -243,6 +243,13 @@ class B2bStompService {
     });
   }
 
+  public subscribeUserAuth(userId: number, callback: (payload: any) => void): () => void {
+    const topic = `/topic/auth/user/${userId}`;
+    return this.subscribe(topic, (payload) => {
+      callback(payload);
+    });
+  }
+
   public getConnected(): boolean {
     return this.isConnected;
   }

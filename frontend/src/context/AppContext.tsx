@@ -3,6 +3,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { Product, CartItem, AuthResponse, Category } from '@/types';
 import { getCurrentUserApi, logoutApi, getCategories, getStoredUser } from '@/services/api';
+import { b2bWebSocket } from '@/services/websocketService';
 
 interface AppContextType {
   cartItems: CartItem[];
@@ -96,6 +97,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     getCategories().then(setCategories).catch(() => {});
     return () => { channel.close(); };
   }, []);
+
+  // Lắng nghe sự kiện khóa tài khoản thời gian thực từ WebSocket STOMP
+  useEffect(() => {
+    if (!currentUser?.id) return;
+    const unsub = b2bWebSocket.subscribeUserAuth(currentUser.id, (payload) => {
+      if (payload?.action === 'ACCOUNT_LOCKED') {
+        const reason = String(payload?.reason || 'Tài khoản của bạn đã bị khóa bởi quản trị viên.');
+        if (typeof window !== 'undefined') {
+          try {
+            sessionStorage.setItem('hona_account_locked_reason', reason);
+            localStorage.removeItem('xanhfarm_user');
+            sessionStorage.removeItem('xanhfarm_user');
+            localStorage.removeItem('user');
+            localStorage.removeItem('token');
+            const channel = new BroadcastChannel('hona-auth');
+            channel.postMessage('logout');
+            channel.close();
+          } catch {}
+        }
+        setCurrentUser(null);
+        void logoutApi().catch(() => {});
+        if (typeof window !== 'undefined') {
+          window.location.href = '/dang-nhap?locked=1';
+        }
+      }
+    });
+    return () => {
+      unsub();
+    };
+  }, [currentUser?.id]);
 
   // Save cart to localStorage
   useEffect(() => {
