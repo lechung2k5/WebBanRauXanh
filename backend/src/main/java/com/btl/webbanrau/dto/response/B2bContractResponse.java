@@ -77,6 +77,9 @@ public class B2bContractResponse {
     private String qcStatus;
     private LocalDateTime qcPassedAt;
     private String qcCertUrl;
+    private Boolean hasOpenCancelRequest;
+    private String cancelRequestedBy;
+    private String cancelRequestReason;
 
     private String outboundTruckPlate;
     private String outboundDriverName;

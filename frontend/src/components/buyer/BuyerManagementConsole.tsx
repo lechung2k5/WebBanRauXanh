@@ -486,6 +486,9 @@ export default function BuyerManagementConsole() {
             fulfillmentStatus: rawFulfillment,
             fulfillmentStep: fStep,
             fulfillmentStatusName: fName,
+            hasOpenCancelRequest: Boolean((bc as any).hasOpenCancelRequest),
+            cancelRequestedBy: (bc as any).cancelRequestedBy || null,
+            cancelRequestReason: (bc as any).cancelRequestReason || null,
           });
         }
       }
@@ -2426,8 +2429,31 @@ export default function BuyerManagementConsole() {
                           })()}
                         </div>
 
+                        {Boolean((c as any).hasOpenCancelRequest) && (
+                          <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-xs text-rose-900 flex items-start gap-2.5">
+                            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                            <div>
+                              <p className="font-bold">
+                                {String((c as any).cancelRequestedBy || '').toUpperCase() === 'FARMER'
+                                  ? 'Nhà vườn đã gửi yêu cầu hủy hợp đồng — Quy trình đang tạm dừng'
+                                  : 'Bạn đã gửi yêu cầu hủy hợp đồng — Đang tạm dừng chờ BQT xử lý'}
+                              </p>
+                              {(c as any).cancelRequestReason && (
+                                <p className="text-[11px] text-rose-700 mt-0.5">
+                                  Lý do: {(c as any).cancelRequestReason}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                        )}
+
                         <div className="flex flex-wrap items-center justify-between gap-2.5 pt-3.5 border-t border-gray-100">
-                          {!isPaid ? (
+                          {Boolean((c as any).hasOpenCancelRequest) ? (
+                            <span className="px-4 py-2 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 font-bold text-xs flex items-center gap-1.5">
+                              <Clock className="w-3.5 h-3.5 text-amber-600" />
+                              <span>Đang tạm dừng · Chờ BQT xử lý hủy</span>
+                            </span>
+                          ) : !isPaid ? (
                             <button
                               type="button"
                               onClick={() => {
@@ -2595,7 +2621,7 @@ export default function BuyerManagementConsole() {
                             <span>Xem Hợp Đồng B2B</span>
                           </button>
 
-                          {!['CANCELLED', 'SETTLED', 'COMPLETED'].includes(String((c as any).status || '').toUpperCase()) && (
+                          {!Boolean((c as any).hasOpenCancelRequest) && !['CANCELLED', 'SETTLED', 'COMPLETED'].includes(String((c as any).status || '').toUpperCase()) && (
                             <button
                               type="button"
                               onClick={() => {
@@ -3593,6 +3619,11 @@ export default function BuyerManagementConsole() {
                   setSubmittingCancel(true);
                   try {
                     await requestBuyerContractCancelApi(Number(cancelModalContract.id), cancelReason.trim());
+                    b2bWebSocket.publish('/topic/contracts', {
+                      action: 'CANCEL_REQUESTED',
+                      contractCode: String(cancelModalContract.contractCode || ''),
+                      requestedBy: 'BUYER',
+                    });
                     setNotification(`Đã gửi yêu cầu hủy hợp đồng ${cancelModalContract.contractCode} tới Ban Quản Trị.`);
                     setTimeout(() => setNotification(null), 5000);
                     setCancelModalContract(null);

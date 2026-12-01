@@ -1738,6 +1738,16 @@ public class FarmerService {
         String stepName = computeFulfillmentStatusName(c.getStatus(), c.getDepositStatus(), c.getFulfillmentStatus(), c.getPackagingApproved(), c.getQcStatus(), c.getRemainingPaymentStatus());
 
         Map<String, Object> tripInfo = loadLatestOutboundTripInfo(c);
+        List<Map<String, Object>> cancelRows = jdbcTemplate.queryForList("""
+                SELECT COALESCE(requested_by_role, liable_party) AS cancel_requested_by, cause
+                FROM spoilage_claims
+                WHERE contract_id = ? AND status = 'OPEN'
+                  AND (claim_type = 'CANCEL_REQUEST' OR claim_code LIKE 'REQ-%')
+                ORDER BY id DESC LIMIT 1
+                """, c.getId());
+        boolean hasOpenCancel = !cancelRows.isEmpty();
+        String cancelBy = hasOpenCancel ? String.valueOf(cancelRows.get(0).get("cancel_requested_by")) : null;
+        String cancelReason = hasOpenCancel && cancelRows.get(0).get("cause") != null ? String.valueOf(cancelRows.get(0).get("cause")) : null;
 
         return B2bContractResponse.builder()
                 .id(c.getId())
@@ -1763,6 +1773,9 @@ public class FarmerService {
                 .fulfillmentStatus(c.getFulfillmentStatus())
                 .fulfillmentStep(step)
                 .fulfillmentStatusName(stepName)
+                .hasOpenCancelRequest(hasOpenCancel)
+                .cancelRequestedBy(cancelBy)
+                .cancelRequestReason(cancelReason)
                 .depositPaidAt(c.getDepositPaidAt())
                 .hubDeliveryDate(c.getHubDeliveryDate())
                 .hubName(c.getHubName())

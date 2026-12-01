@@ -443,13 +443,24 @@ public class BuyerWorkflowService {
                        fu.full_name AS farmer_name, fu.phone AS farmer_phone,
                        COALESCE(NULLIF(fp.farm_name, ''), fu.company_name) AS farmer_company,
                        COALESCE(NULLIF(fp.location, ''), fu.address) AS farmer_address,
-                       COALESCE(NULLIF(fp.puc_code, ''), NULLIF(l.puc_code, ''), fu.puc_code) AS farmer_puc_code
+                       COALESCE(NULLIF(fp.puc_code, ''), NULLIF(l.puc_code, ''), fu.puc_code) AS farmer_puc_code,
+                       cc.open_cancel_code, cc.cancel_requested_by, cc.cancel_request_reason
                 FROM b2b_contracts c
                 JOIN harvest_lots l ON l.id = COALESCE(c.lot_id, c.harvest_lot_id)
                 LEFT JOIN rfq_negotiations r ON r.id=c.rfq_id
                 LEFT JOIN users bu ON bu.id=c.buyer_id
                 LEFT JOIN users fu ON fu.id=c.farmer_id
                 LEFT JOIN farmer_profiles fp ON fp.user_id=fu.id
+                LEFT JOIN LATERAL (
+                    SELECT sc.claim_code AS open_cancel_code,
+                           COALESCE(sc.requested_by_role, sc.liable_party) AS cancel_requested_by,
+                           sc.cause AS cancel_request_reason
+                    FROM spoilage_claims sc
+                    WHERE sc.contract_id = c.id AND sc.status = 'OPEN'
+                      AND (sc.claim_type = 'CANCEL_REQUEST' OR sc.claim_code LIKE 'REQ-%')
+                    ORDER BY sc.id DESC
+                    LIMIT 1
+                ) cc ON TRUE
                 LEFT JOIN LATERAL (
                     SELECT t.trip_code, t.current_lat, t.current_lng, t.gps_updated_at
                     FROM outbound_delivery_stops s
@@ -481,6 +492,10 @@ public class BuyerWorkflowService {
             row.put("fulfillmentStep", step);
             row.put("fulfillmentStatusName", stepName);
             row.put("shippingOption", row.get("shipping_option"));
+            boolean hasOpenCancel = row.get("open_cancel_code") != null;
+            row.put("hasOpenCancelRequest", hasOpenCancel);
+            row.put("cancelRequestedBy", row.get("cancel_requested_by"));
+            row.put("cancelRequestReason", row.get("cancel_request_reason"));
             enriched.add(row);
         }
         return enriched;

@@ -1415,9 +1415,32 @@ export default function FarmerOrderManagementView({
                     </span>
                   </div>
 
+                  {Boolean((contract as any).hasOpenCancelRequest) && (
+                    <div className="mb-2 p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-xs text-rose-900 flex items-start gap-2.5 w-full">
+                      <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                      <div>
+                        <p className="font-bold">
+                          {String((contract as any).cancelRequestedBy || '').toUpperCase() === 'BUYER'
+                            ? 'Thương lái đã gửi yêu cầu hủy hợp đồng — Quy trình đang tạm dừng'
+                            : 'Bạn đã gửi yêu cầu hủy hợp đồng — Đang tạm dừng chờ BQT xử lý'}
+                        </p>
+                        {(contract as any).cancelRequestReason && (
+                          <p className="text-[11px] text-rose-700 mt-0.5">
+                            Lý do: {(contract as any).cancelRequestReason}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
                   <div className="flex flex-wrap items-center gap-2">
                     {/* Thao tác Thu hoạch của Nông dân khi hợp đồng đã nhận cọc */}
-                    {isDepositPaid && (
+                    {Boolean((contract as any).hasOpenCancelRequest) ? (
+                      <span className="flex items-center gap-1.5 bg-amber-50 text-amber-800 font-bold text-xs px-3.5 py-2.5 rounded-xl border border-amber-200">
+                        <Clock className="w-3.5 h-3.5 text-amber-600" />
+                        <span>Đang tạm dừng · Chờ BQT xử lý hủy</span>
+                      </span>
+                    ) : isDepositPaid && (
                       (() => {
                         if (isHarvestRejected) {
                           return (
@@ -1562,7 +1585,7 @@ export default function FarmerOrderManagementView({
                       <span>Xem Hợp Đồng B2B</span>
                     </button>
 
-                    {!['CANCELLED', 'SETTLED', 'COMPLETED'].includes(String(contract.status || '').toUpperCase()) && (
+                    {!Boolean((contract as any).hasOpenCancelRequest) && !['CANCELLED', 'SETTLED', 'COMPLETED'].includes(String(contract.status || '').toUpperCase()) && (
                       <button
                         type="button"
                         onClick={() => {
@@ -2218,6 +2241,11 @@ export default function FarmerOrderManagementView({
                   setSubmittingCancel(true);
                   try {
                     await requestFarmerContractCancelApi(Number(cancelModalContract.id), cancelReason.trim());
+                    b2bWebSocket.publish('/topic/contracts', {
+                      action: 'CANCEL_REQUESTED',
+                      contractCode: String(cancelModalContract.contractCode || ''),
+                      requestedBy: 'FARMER',
+                    });
                     setCancelModalContract(null);
                     if (typeof window !== 'undefined') {
                       window.dispatchEvent(new CustomEvent('b2b_sync_event', { detail: { type: 'CANCEL_REQUESTED' } }));

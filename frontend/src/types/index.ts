@@ -453,6 +453,9 @@ export interface B2BContract {
   hubRackBin?: string;
   hubInboundAt?: string;
   qcStatus?: string;
+  hasOpenCancelRequest?: boolean;
+  cancelRequestedBy?: string | null;
+  cancelRequestReason?: string | null;
   qcPassedAt?: string;
   qcBrix?: number;
   qcNitratePpm?: number;
