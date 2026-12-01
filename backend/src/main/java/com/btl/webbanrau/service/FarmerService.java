@@ -1596,6 +1596,9 @@ public class FarmerService {
         if (fs.equals("QC_RETURNED_REFUNDED") || qs.equals("QC_RETURNED") || (s.equals("CANCELLED") && fs.contains("QC_RETURNED"))) {
             return "Không Đạt QC · Đã Hoàn Hàng & Hoàn Cọc 30% Escrow";
         }
+        if (s.equals("CANCELLED") || fs.equals("CANCELLED")) {
+            return "Đã Hủy Hợp Đồng";
+        }
         if (s.equals("QC_FAILED") || fs.equals("QC_FAILED") || qs.equals("QC_FAILED")) {
             return "Không Đạt Kiểm Định QC · Chờ Kho Xử Lý Hoàn Hàng & Hoàn Cọc";
         }
