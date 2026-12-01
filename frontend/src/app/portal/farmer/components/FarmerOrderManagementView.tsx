@@ -486,6 +486,9 @@ export default function FarmerOrderManagementView({
             farmPickupAddress: (ac as any).farm_pickup_address || (ac as any).farmPickupAddress,
             deliveryNotes: (ac as any).deliveryNotes || (ac as any).delivery_notes || '',
             notes: (ac as any).notes || (ac as any).harvest_notes,
+            hasOpenCancelRequest: Boolean((ac as any).hasOpenCancelRequest),
+            cancelRequestedBy: (ac as any).cancelRequestedBy || null,
+            cancelRequestReason: (ac as any).cancelRequestReason || null,
             createdAt: ac.createdAt || new Date().toISOString(),
           } as any;
 
